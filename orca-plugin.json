@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "datanoa",
   "name": "Datanoa Studio",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "license": "MIT",
   "author": {
     "name": "Thanhh2615",
@@ -14,7 +14,7 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "images/cover.webp",
-    "alt": "Datanoa Studio v1.4.1 database client and SQL studio for Orca showing Studio Split View and interactive ER Diagram"
+    "alt": "Datanoa Studio v1.4.2 database client and SQL studio for Orca showing Studio Split View and interactive ER Diagram"
   },
   "screenshots": [
     {
@@ -327,6 +327,20 @@
         "type": "string",
         "default": "Shift-Alt-f",
         "placeholder": "Shift-Alt-f"
+      },
+      {
+        "key": "liveTemplatesEnabled",
+        "title": "Live Templates",
+        "description": "Enable SQL Live Templates in Studio and Side Panel autocomplete",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "liveTemplatesExpandOnTab",
+        "title": "Expand Live Templates on Tab",
+        "description": "Expand an exact Live Template abbreviation when pressing Tab in the SQL editor",
+        "type": "boolean",
+        "default": true
       }
     ]
   },
