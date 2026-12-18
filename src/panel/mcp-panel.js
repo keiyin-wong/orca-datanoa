@@ -9,6 +9,7 @@ import {
   groupMcpProfilesByFolder,
   buildMcpClientConfigJson,
   resolveMcpUnsupportedHintKey,
+  splitMcpConfigJsonAtTokenPlaceholder,
   tokenizeMcpHighlightSegments,
   normalizeStatusKind,
   parseValidPort,
@@ -125,6 +126,7 @@ export function createPanelMcpController(deps) {
   let toolsSearchQuery = ''
   let toolsCategory = 'all'
   let pendingRevokeClientId = null
+  let editingClientId = null
   const selectedClientProfileIds = new Set()
   const collapsedPolicyFolders = new Set()
   const collapsedClientFolders = new Set()
@@ -206,6 +208,82 @@ export function createPanelMcpController(deps) {
     return copied
   }
 
+  function hasAnyClients() {
+    return Array.isArray(settingsSnapshot?.clients) && settingsSnapshot.clients.length > 0
+  }
+
+  function needsClientForConfig() {
+    return settingsSnapshot !== null && !hasAnyClients() && !revealedToken
+  }
+
+  function jumpToClientsTab() {
+    setActiveTab('clients')
+    $('mcpClientLabelInput')?.focus()
+  }
+
+  function syncClientFormMode() {
+    const isEditing = editingClientId !== null
+    const card = $('mcpCreateClientCard')
+    const titleEl = $('mcpCreateClientTitle')
+    const hintEl = $('mcpEditClientHint')
+    const cancelBtn = $('mcpCancelEditClientBtn')
+    const submitBtn = $('mcpCreateClientBtn')
+    if (card) card.classList.toggle('is-editing', isEditing)
+    if (titleEl) {
+      const key = isEditing ? 'panel.mcp.editingClientTitle' : 'panel.mcp.createClientSubTitle'
+      titleEl.setAttribute('data-i18n', key)
+      titleEl.textContent = t(key)
+    }
+    if (hintEl) hintEl.hidden = !isEditing
+    if (cancelBtn) cancelBtn.hidden = !isEditing
+    if (submitBtn) {
+      const key = isEditing ? 'panel.mcp.saveClientChangesBtn' : 'panel.mcp.createClientBtn'
+      submitBtn.setAttribute('data-i18n', key)
+      submitBtn.textContent = t(key)
+    }
+  }
+
+  function exitEditClientMode(clearFields = true) {
+    const wasEditing = editingClientId !== null
+    editingClientId = null
+    if (clearFields) {
+      const labelInput = $('mcpClientLabelInput')
+      if (labelInput) labelInput.value = ''
+      selectedClientProfileIds.clear()
+      clientProfilesSearchQuery = ''
+      const clientSearchEl = $('mcpClientProfilesSearchInput')
+      if (clientSearchEl) clientSearchEl.value = ''
+    }
+    syncClientFormMode()
+    if (wasEditing && settingsSnapshot) {
+      renderClientProfileChecklist(getNormalizedProfiles(settingsSnapshot.profiles))
+      renderClients(settingsSnapshot.clients, settingsSnapshot.profiles)
+    }
+  }
+
+  function startEditClient(client) {
+    if (!client?.id || settingsBusy || !isSettingsSessionActive(settingsModalEpoch)) return
+    pendingRevokeClientId = null
+    editingClientId = String(client.id)
+    const labelInput = $('mcpClientLabelInput')
+    if (labelInput) labelInput.value = String(client.label || '')
+    selectedClientProfileIds.clear()
+    for (const pid of Array.isArray(client.profileIds) ? client.profileIds : []) {
+      if (pid) selectedClientProfileIds.add(String(pid))
+    }
+    const items = getNormalizedProfiles(settingsSnapshot?.profiles)
+    pruneIneligibleSelectedProfileIds(items)
+    syncClientFormMode()
+    renderClientProfileChecklist(items)
+    renderClients(settingsSnapshot?.clients, settingsSnapshot?.profiles)
+    setSettingsNotice('')
+    const card = $('mcpCreateClientCard')
+    if (card && typeof card.scrollIntoView === 'function') {
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+    labelInput?.focus()
+  }
+
   function setSettingsNotice(message, tone = 'info') {
     const box = $('mcpSettingsNotice')
     const textEl = $('mcpSettingsNoticeText')
@@ -218,7 +296,14 @@ export function createPanelMcpController(deps) {
     }
     textEl.textContent = String(message)
     const isSuccess = tone === 'ok' || tone === 'success'
-    box.className = tone === 'danger' ? 'banner danger' : isSuccess ? 'banner success' : 'banner'
+    box.className =
+      tone === 'danger'
+        ? 'banner danger'
+        : tone === 'warn'
+          ? 'banner warn'
+          : isSuccess
+            ? 'banner success'
+            : 'banner'
     box.setAttribute('role', tone === 'danger' ? 'alert' : 'status')
     box.hidden = false
   }
@@ -267,8 +352,40 @@ export function createPanelMcpController(deps) {
 
   function updateConfigSnippet() {
     const snippetEl = $('mcpConfigSnippet')
+    const copyBtn = $('mcpCopyConfigBtn')
+    const json = buildMcpClientConfigJson(resolveSnippetEndpoint(), revealedToken)
+    const needsClient = needsClientForConfig()
+    if (copyBtn) {
+      copyBtn.disabled = needsClient
+      if (needsClient) {
+        copyBtn.title = t('panel.mcp.noClientSetupWarn')
+        copyBtn.setAttribute('aria-disabled', 'true')
+      } else {
+        copyBtn.removeAttribute('title')
+        copyBtn.removeAttribute('aria-disabled')
+      }
+    }
     if (!snippetEl) return
-    snippetEl.textContent = buildMcpClientConfigJson(resolveSnippetEndpoint(), revealedToken)
+    const parts = needsClient ? splitMcpConfigJsonAtTokenPlaceholder(json) : null
+    if (needsClient && parts) {
+      snippetEl.dataset.mcpNeedsClient = '1'
+      const createBtn = document.createElement('button')
+      createBtn.id = 'mcpGoToClientsBtn'
+      createBtn.type = 'button'
+      createBtn.className = 'btn btn-sm mcp-inline-create-btn'
+      createBtn.setAttribute('data-mcp-action', 'goto-clients')
+      createBtn.title = t('panel.mcp.noClientSetupWarn')
+      createBtn.textContent = t('panel.mcp.goToClientsBtn')
+      createBtn.addEventListener('click', jumpToClientsTab)
+      snippetEl.replaceChildren(
+        document.createTextNode(parts.before),
+        createBtn,
+        document.createTextNode(parts.after)
+      )
+      return
+    }
+    delete snippetEl.dataset.mcpNeedsClient
+    snippetEl.textContent = json
   }
 
   function setGuideExpanded(expanded) {
@@ -378,7 +495,14 @@ export function createPanelMcpController(deps) {
 
   function setSettingsBusy(busy) {
     settingsBusy = Boolean(busy)
-    const ids = ['mcpSaveBtn', 'mcpEnabledCheckbox', 'mcpAutoApproveWritesCheckbox', 'mcpPortInput', 'mcpCreateClientBtn']
+    const ids = [
+      'mcpSaveBtn',
+      'mcpEnabledCheckbox',
+      'mcpAutoApproveWritesCheckbox',
+      'mcpPortInput',
+      'mcpCreateClientBtn',
+      'mcpCancelEditClientBtn',
+    ]
     for (const id of ids) {
       const el = $(id)
       if (el) el.disabled = settingsBusy
@@ -399,7 +523,7 @@ export function createPanelMcpController(deps) {
     const clientsList = $('mcpClientsList')
     if (clientsList) {
       for (const btn of clientsList.querySelectorAll(
-        '.mcp-revoke-client-btn, .mcp-revoke-cancel-btn, .mcp-revoke-confirm-btn'
+        '.mcp-edit-client-btn, .mcp-revoke-client-btn, .mcp-revoke-cancel-btn, .mcp-revoke-confirm-btn'
       )) {
         btn.disabled = settingsBusy
       }
@@ -1071,10 +1195,20 @@ export function createPanelMcpController(deps) {
     const info = document.createElement('div')
     info.className = 'mcp-row-info'
 
+    const titleLine = document.createElement('div')
+    titleLine.className = 'mcp-row-title-line'
     const titleEl = document.createElement('span')
     titleEl.className = 'mcp-row-title'
     titleEl.textContent = label
-    info.appendChild(titleEl)
+    titleLine.appendChild(titleEl)
+    if (editingClientId === id) {
+      const editingPill = document.createElement('span')
+      editingPill.className = 'mcp-access-pill'
+      editingPill.dataset.tone = 'ro'
+      editingPill.textContent = t('panel.mcp.editingBadge')
+      titleLine.appendChild(editingPill)
+    }
+    info.appendChild(titleLine)
 
     const subEl = document.createElement('span')
     subEl.className = 'mcp-row-sub'
@@ -1087,6 +1221,20 @@ export function createPanelMcpController(deps) {
     row.appendChild(info)
 
     if (pendingRevokeClientId !== id) {
+      const actionsWrap = document.createElement('div')
+      actionsWrap.className = 'mcp-row-actions'
+
+      const editBtn = document.createElement('button')
+      editBtn.type = 'button'
+      editBtn.className = 'btn btn-ghost btn-sm mcp-edit-client-btn'
+      editBtn.setAttribute('data-mcp-edit', id)
+      editBtn.setAttribute('aria-label', t('panel.mcp.updateClientAria', { label }))
+      editBtn.textContent = t('panel.mcp.updateBtn')
+      editBtn.disabled = settingsBusy
+      editBtn.addEventListener('click', () => {
+        startEditClient(client)
+      })
+
       const revokeBtn = document.createElement('button')
       revokeBtn.type = 'button'
       revokeBtn.className = 'btn btn-danger btn-sm mcp-revoke-client-btn'
@@ -1103,7 +1251,9 @@ export function createPanelMcpController(deps) {
           nextCancelBtn.focus()
         }
       })
-      row.appendChild(revokeBtn)
+      actionsWrap.appendChild(editBtn)
+      actionsWrap.appendChild(revokeBtn)
+      row.appendChild(actionsWrap)
       return row
     }
 
@@ -1172,6 +1322,10 @@ export function createPanelMcpController(deps) {
 
     if (items.length === 0) {
       pendingRevokeClientId = null
+      if (editingClientId !== null) {
+        editingClientId = null
+        syncClientFormMode()
+      }
       const empty = document.createElement('div')
       empty.className = 'mcp-empty'
       empty.textContent = t('panel.mcp.noClients')
@@ -1184,6 +1338,13 @@ export function createPanelMcpController(deps) {
       !items.some((client) => String(client.id) === pendingRevokeClientId)
     ) {
       pendingRevokeClientId = null
+    }
+    if (
+      editingClientId !== null &&
+      !items.some((client) => String(client.id) === editingClientId)
+    ) {
+      editingClientId = null
+      syncClientFormMode()
     }
 
     const profileNameById = new Map()
@@ -1445,26 +1606,47 @@ export function createPanelMcpController(deps) {
         renderClients(settingsSnapshot.clients, settingsSnapshot.profiles)
       }
     }
+    const targetEditId = editingClientId
     setSettingsNotice('')
-    clearTokenReveal()
+    if (!targetEditId) {
+      clearTokenReveal()
+    }
     setSettingsBusy(true)
     try {
-      const res = await rpc('mcp.client.create', { label, profileIds })
-      if (!isSettingsSessionActive(epoch)) return
-      if (labelInput) labelInput.value = ''
-      selectedClientProfileIds.clear()
-      clientProfilesSearchQuery = ''
-      const clientSearchEl = $('mcpClientProfilesSearchInput')
-      if (clientSearchEl) clientSearchEl.value = ''
-      updateClientSelectedPill()
-      if (isDocumentVisible() && res && typeof res.token === 'string' && res.token.length > 0) {
-        showTokenReveal(res.token)
+      if (targetEditId) {
+        await rpc('mcp.client.update', { clientId: targetEditId, label, profileIds })
+        if (!isSettingsSessionActive(epoch)) return
+        editingClientId = null
+        if (labelInput) labelInput.value = ''
+        selectedClientProfileIds.clear()
+        clientProfilesSearchQuery = ''
+        const clientSearchEl = $('mcpClientProfilesSearchInput')
+        if (clientSearchEl) clientSearchEl.value = ''
+        syncClientFormMode()
+        updateClientSelectedPill()
+        setSettingsNotice(t('panel.mcp.clientUpdated'), 'success')
+        await refreshSettings(epoch)
+      } else {
+        const res = await rpc('mcp.client.create', { label, profileIds })
+        if (!isSettingsSessionActive(epoch)) return
+        if (labelInput) labelInput.value = ''
+        selectedClientProfileIds.clear()
+        clientProfilesSearchQuery = ''
+        const clientSearchEl = $('mcpClientProfilesSearchInput')
+        if (clientSearchEl) clientSearchEl.value = ''
+        updateClientSelectedPill()
+        if (isDocumentVisible() && res && typeof res.token === 'string' && res.token.length > 0) {
+          showTokenReveal(res.token)
+        }
+        setSettingsNotice(t('panel.mcp.clientCreated'), 'success')
+        await refreshSettings(epoch)
       }
-      setSettingsNotice(t('panel.mcp.clientCreated'), 'success')
-      await refreshSettings(epoch)
     } catch {
       if (!isSettingsSessionActive(epoch)) return
-      setSettingsNotice(t('panel.mcp.clientCreateFailed'), 'danger')
+      setSettingsNotice(
+        targetEditId ? t('panel.mcp.clientUpdateFailed') : t('panel.mcp.clientCreateFailed'),
+        'danger'
+      )
       setSettingsBusy(false)
     }
   }
@@ -1479,6 +1661,9 @@ export function createPanelMcpController(deps) {
       await rpc('mcp.client.revoke', { clientId })
       if (!isSettingsSessionActive(epoch)) return
       pendingRevokeClientId = null
+      if (editingClientId === String(clientId)) {
+        exitEditClientMode(true)
+      }
       setSettingsNotice(t('panel.mcp.clientRevoked'), 'success')
       await refreshSettings(epoch)
       if (isSettingsSessionActive(epoch) && wasConfirmFocused) {
@@ -1513,6 +1698,8 @@ export function createPanelMcpController(deps) {
     settingsModalOpen = true
     settingsModalEpoch += 1
     pendingRevokeClientId = null
+    editingClientId = null
+    syncClientFormMode()
     lastSettingsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : $('mcpBtn')
     clearCopyButtonTimers()
     clearTokenReveal()
@@ -1549,6 +1736,8 @@ export function createPanelMcpController(deps) {
     settingsAbort?.abort()
     settingsAbort = null
     pendingRevokeClientId = null
+    editingClientId = null
+    syncClientFormMode()
     setSettingsBusy(false)
     clearCopyButtonTimers()
     clearTokenReveal()
@@ -1814,8 +2003,14 @@ export function createPanelMcpController(deps) {
       $('mcpNoteDetailsBtn')?.focus()
     }, sig)
     $('mcpCopyConfigBtn')?.addEventListener('click', (e) => {
+      if (needsClientForConfig()) return
       const snippet = $('mcpConfigSnippet')?.textContent || ''
       void performCopy(snippet, e.currentTarget, 'panel.mcp.configCopied')
+    }, sig)
+    $('mcpCancelEditClientBtn')?.addEventListener('click', () => {
+      if (settingsBusy || !isSettingsSessionActive(settingsModalEpoch)) return
+      exitEditClientMode(true)
+      setSettingsNotice('')
     }, sig)
     const portInput = $('mcpPortInput')
     if (portInput) {
@@ -1945,6 +2140,7 @@ export function createPanelMcpController(deps) {
     settingsModalEpoch += 1
     settingsLoadSeq += 1
     pendingRevokeClientId = null
+    editingClientId = null
     setSettingsBusy(false)
     clearCopyButtonTimers()
     claimingApprovalId = null

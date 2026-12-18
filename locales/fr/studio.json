@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Aller à l’onglet actif",
   "studio.tab.renamedNotice": "Cette connexion a été renommée en « {name} » et ouverte dans un nouvel onglet. Vous pouvez fermer cet ancien onglet.",
   "studio.tab.deletedNotice": "Cette connexion a été supprimée. Vous pouvez fermer cet onglet.",
-  "studio.tab.duplicateGuardNotice": "Cette connexion est déjà ouverte dans l’onglet « {name} » de cet espace de travail. Les onglets en double sont désactivés pour éviter les conflits."
+  "studio.tab.duplicateGuardNotice": "Cette connexion est déjà ouverte dans l’onglet « {name} » de cet espace de travail. Les onglets en double sont désactivés pour éviter les conflits.",
+  "studio.cm.completion.liveTemplate": "modèle dynamique",
+  "studio.toolbar.templates": "Modèles",
+  "studio.toolbar.templatesTitle": "Modèles dynamiques (extraits SQL)",
+  "studio.cmd.liveTemplates": "Modèles dynamiques...",
+  "studio.shortcuts.sqlLiveTemplate": "Développer un modèle dynamique ou passer d'un marqueur à l'autre"
 }

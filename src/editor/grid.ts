@@ -3563,7 +3563,7 @@ export class VirtualDataGrid {
       if (isEditableInputTarget(document.activeElement)) return false
       if (
         document.querySelector(
-          '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
+          '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-lt-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
         )
       ) {
         return false

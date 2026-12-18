@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "활성 탭으로 이동",
   "studio.tab.renamedNotice": "이 연결의 이름이 \"{name}\"(으)로 변경되어 새 탭에서 열렸습니다. 이 이전 탭은 닫으셔도 됩니다.",
   "studio.tab.deletedNotice": "이 연결은 삭제되었습니다. 이 탭을 닫으셔도 됩니다.",
-  "studio.tab.duplicateGuardNotice": "이 데이터베이스 연결은 이 워크스페이스의 \"{name}\" 탭에 이미 열려 있습니다. 충돌 방지를 위해 중복 탭이 비활성화되었습니다."
+  "studio.tab.duplicateGuardNotice": "이 데이터베이스 연결은 이 워크스페이스의 \"{name}\" 탭에 이미 열려 있습니다. 충돌 방지를 위해 중복 탭이 비활성화되었습니다.",
+  "studio.cm.completion.liveTemplate": "라이브 템플릿",
+  "studio.toolbar.templates": "템플릿",
+  "studio.toolbar.templatesTitle": "라이브 템플릿 (SQL 스니펫)",
+  "studio.cmd.liveTemplates": "라이브 템플릿...",
+  "studio.shortcuts.sqlLiveTemplate": "라이브 템플릿 확장 또는 자리 표시자 이동"
 }

@@ -311,6 +311,7 @@ import {
   type ColumnInfo,
   type ConnectionProfile,
   type DatabaseDriverType,
+  type LiveTemplateEntry,
   type PluginRequests,
   type QueryResult,
   type QueryResultSet,
@@ -355,6 +356,11 @@ import {
   type McpSettingsSnapshot,
   type SharedMcpApprovalHandle,
 } from '../shared-mcp-ui.js'
+import { BUILTIN_LIVE_TEMPLATES } from '../shared-live-templates.js'
+import {
+  openSharedLiveTemplatesModal,
+  type SharedLiveTemplatesModalHandle,
+} from '../shared-live-templates-ui.js'
 import { DEFAULT_RPC_TIMEOUT_MS } from '../shared-constants.js'
 
 function extractFailedStatementMetaFromError(err: unknown): {
@@ -655,6 +661,15 @@ function matchesKeyboardShortcut(e: KeyboardEvent, shortcut: string): boolean {
   return eventKey.toLowerCase() === parsed.key.toLowerCase()
 }
 
+const studioFrameRpcScheduler = createPanelRpcScheduler({
+  maxConcurrent: 4,
+  initialMaxConcurrent: 2,
+  bootYieldMicrotasks: 2,
+  maxBackgroundConcurrent: 1,
+})
+const activeStudioEditors = new Set<DatanoaStudioEditor>()
+let lastStudioSchedulerOrcaRef: unknown = null
+
 export class DatanoaStudioEditor {
   private styleEl: HTMLStyleElement | null = null
   private rootEl: HTMLDivElement | null = null
@@ -946,12 +961,39 @@ export class DatanoaStudioEditor {
   private tableDetailsCache = new Map<string, TableDetails>()
   private inFlightTableDetails = new Map<string, Promise<TableDetails>>()
   private inFlightIntrospect = new Map<string, Promise<void>>()
-  private readonly rpcScheduler = createPanelRpcScheduler({
-    maxConcurrent: 4,
-    initialMaxConcurrent: 2,
-    bootYieldMicrotasks: 2,
-    maxBackgroundConcurrent: 1,
-  })
+  private readonly lifecycleAbortController = new AbortController()
+  private readonly rpcScheduler = {
+    schedule: <T>(
+      fn: () => Promise<T> | T,
+      opts?: Parameters<typeof studioFrameRpcScheduler.schedule>[1]
+    ): Promise<T> => {
+      const lifecycleSignal = this.lifecycleAbortController.signal
+      const callerSignal = opts?.signal
+      if (!callerSignal || lifecycleSignal.aborted) {
+        return studioFrameRpcScheduler.schedule(fn, { ...opts, signal: lifecycleSignal })
+      }
+      if (callerSignal.aborted) {
+        return studioFrameRpcScheduler.schedule(fn, { ...opts, signal: callerSignal })
+      }
+      const combined = new AbortController()
+      const onAbort = () => combined.abort()
+      lifecycleSignal.addEventListener('abort', onAbort, { once: true })
+      callerSignal.addEventListener('abort', onAbort, { once: true })
+      return studioFrameRpcScheduler
+        .schedule(fn, { ...opts, signal: combined.signal })
+        .finally(() => {
+          lifecycleSignal.removeEventListener('abort', onAbort)
+          callerSignal.removeEventListener('abort', onAbort)
+        })
+    },
+    reset: (): void => {
+      this.lifecycleAbortController.abort()
+      activeStudioEditors.delete(this)
+      if (activeStudioEditors.size === 0) {
+        studioFrameRpcScheduler.reset()
+      }
+    },
+  }
   private readonly snapshotCoalescer = createSessionSnapshotCoalescer((patch, meta) => {
     if (typeof window === 'undefined' || !window.orca?.plugin?.request) return
     if (this.tabLifecycleBannerState) return
@@ -1058,8 +1100,20 @@ export class DatanoaStudioEditor {
   >()
   private currentKeymapSettings: EditorKeymapSettings = normalizeShortcutSettings()
   private explainViewModeByTab = new Map<string, 'visual' | 'raw' | 'ai'>()
+  private liveTemplates: LiveTemplateEntry[] = [...BUILTIN_LIVE_TEMPLATES]
+  private liveTemplatesRevision = 0
+  private liveTemplatesEnabled = true
+  private liveTemplatesExpandOnTab = true
+  private activeLiveTemplatesModalHandle: SharedLiveTemplatesModalHandle | null = null
 
   constructor() {
+    const currentOrca = typeof window !== 'undefined' ? window.orca : undefined
+    if (currentOrca !== lastStudioSchedulerOrcaRef) {
+      lastStudioSchedulerOrcaRef = currentOrca
+      activeStudioEditors.clear()
+      studioFrameRpcScheduler.reset()
+    }
+    activeStudioEditors.add(this)
     this.txToolbar = new TransactionToolbarController({
       getActiveConnectionId: () => this.activeConnectionId,
       getActiveConnection: () => this.getActiveConnection(),
@@ -2427,6 +2481,7 @@ export class DatanoaStudioEditor {
       void this.toggleQueryHistory()
     })
     dom.savedQueriesBtn.addEventListener('click', () => this.openSavedQueriesModal())
+    dom.liveTemplatesBtn.addEventListener('click', () => this.openLiveTemplatesModal())
     dom.findSqlBtn.addEventListener('click', () => this.sqlConsole?.openFindReplace())
     dom.aiBtn.addEventListener('click', () => {
       void this.openAiSettingsModal()
@@ -2747,6 +2802,11 @@ export class DatanoaStudioEditor {
       initialDoc: '-- Datanoa SQL Console\nSELECT 1;\n', // i18n-ignore: default SQL scratchpad
       dialect: 'sqlite',
       schema: this.schemaMap,
+      liveTemplates: this.liveTemplates,
+      liveTemplatesEnabled: this.liveTemplatesEnabled,
+      liveTemplatesExpandOnTab: this.liveTemplatesExpandOnTab,
+      getActiveSchema: () => this.activeSchema || this.selectedSchema || undefined,
+      getActiveTable: () => this.activeTable || undefined,
       aiInline: {
         isEnabled: () => this.isAiInlineReady() && Boolean(this.activeConnectionId),
         getConnectionId: () => this.activeConnectionId,
@@ -5062,7 +5122,7 @@ export class DatanoaStudioEditor {
             this.schemaInspector?.isConfirmModalOpen() ||
             (typeof document !== 'undefined' &&
               document.querySelector(
-                '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
+                '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-lt-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
               ))
         )
         if (matchesKeyboardShortcut(e, this.currentKeymapSettings.shortcutFormatSql)) {
@@ -5629,6 +5689,19 @@ export class DatanoaStudioEditor {
           closeByChallengeId(ev.challengeId, ev.decision)
         })
       )
+      track(
+        window.orca.plugin.on('liveTemplates.changed', (payload) => {
+          if (this.isDestroyed) return
+          const rawRev =
+            payload && typeof payload === 'object'
+              ? (payload as { revision?: unknown }).revision
+              : undefined
+          const rev = typeof rawRev === 'number' && Number.isFinite(rawRev) ? rawRev : 0
+          if (rev === 0 || rev > this.liveTemplatesRevision) {
+            void this.hydrateLiveTemplates()
+          }
+        })
+      )
     } catch {
       // Ignore if plugin event bus is mocked minimally
     }
@@ -5638,6 +5711,10 @@ export class DatanoaStudioEditor {
       'shortcutRunStatement',
       'shortcutRunAll',
       'shortcutFormatSql',
+    ])
+    const liveTemplateSettingKeys = new Set([
+      'liveTemplatesEnabled',
+      'liveTemplatesExpandOnTab',
     ])
     try {
       const settingsApi = window.orca?.settings
@@ -5655,6 +5732,11 @@ export class DatanoaStudioEditor {
             void this.hydrateEditorKeymapSettings(strippedKey)
           } else if (!k || k === 'all') {
             void this.hydrateEditorKeymapSettings()
+          }
+          if (liveTemplateSettingKeys.has(strippedKey)) {
+            void this.hydrateLiveTemplateSettings(strippedKey)
+          } else if (!k || k === 'all') {
+            void this.hydrateLiveTemplateSettings()
           }
         })
         if (sub && typeof sub.dispose === 'function') {
@@ -5674,7 +5756,7 @@ export class DatanoaStudioEditor {
 
     // Enqueue foreground boot calls synchronously (rpcScheduler's bootYieldMicrotasks lets
     // Orca's internal `events.subscribe` calls enter the host first while preserving connectionsSeq order).
-    void this.refreshConnections()
+    const bootRefreshPromise = this.refreshConnections()
     void this.hydrateBootHostSettings()
 
     if (shouldReadWorkspaceContext) {
@@ -5762,6 +5844,20 @@ export class DatanoaStudioEditor {
     void this.hydrateAiStatus()
     void this.hydrateMcpStatus()
     void this.hydrateLogsBadge()
+    void Promise.resolve(bootRefreshPromise)
+      .catch(() => {})
+      .finally(() => {
+        if (this.isDestroyed) return
+        const timer = setTimeout(() => {
+          if (!this.isDestroyed) {
+            void this.hydrateLiveTemplates()
+          }
+        }, 15)
+        if (typeof (timer as { unref?: () => void })?.unref === 'function') {
+          ;(timer as { unref: () => void }).unref()
+        }
+        this.disposables.push({ dispose: () => clearTimeout(timer) })
+      })
   }
 
   private updateVimModePill(snapshot: VimModeSnapshot): void {
@@ -5836,11 +5932,14 @@ export class DatanoaStudioEditor {
           'shortcutRunStatement',
           'shortcutRunAll',
           'shortcutFormatSql',
+          'liveTemplatesEnabled',
+          'liveTemplatesExpandOnTab',
         ],
         (fn, opts) => this.rpcScheduler.schedule(fn, opts)
       )
       if (this.isDestroyed) return
       this.applyKeymapSettingsSnapshot(snapshot)
+      this.applyLiveTemplateSettingsSnapshot(snapshot)
       await this.applyHydratedUiLanguageValue(snapshot.uiLanguage)
     } catch {
       // Ignore if host settings are unavailable
@@ -5862,6 +5961,83 @@ export class DatanoaStudioEditor {
       )
       if (this.isDestroyed) return
       this.applyKeymapSettingsSnapshot(snapshot, changedKey)
+    } catch {
+      // Ignore if host settings are unavailable
+    }
+  }
+
+  private applyLiveTemplatesState(entries: readonly LiveTemplateEntry[], revision?: number): void {
+    if (typeof revision === 'number' && Number.isFinite(revision) && revision > 0) {
+      if (revision < this.liveTemplatesRevision) return
+      this.liveTemplatesRevision = revision
+    }
+    this.liveTemplates = [...entries]
+    this.sqlConsole?.setLiveTemplates(this.liveTemplates)
+  }
+
+  private applyLiveTemplateSettings(patch: {
+    enabled?: boolean
+    expandOnTab?: boolean
+  }): void {
+    if (typeof patch.enabled === 'boolean') {
+      this.liveTemplatesEnabled = patch.enabled
+    }
+    if (typeof patch.expandOnTab === 'boolean') {
+      this.liveTemplatesExpandOnTab = patch.expandOnTab
+    }
+    this.sqlConsole?.setLiveTemplateSettings({
+      enabled: this.liveTemplatesEnabled,
+      expandOnTab: this.liveTemplatesExpandOnTab,
+    })
+  }
+
+  private applyLiveTemplateSettingsSnapshot(
+    snapshot: Record<string, unknown>,
+    changedKey?: string
+  ): void {
+    const patch: { enabled?: boolean; expandOnTab?: boolean } = {}
+    if (!changedKey || changedKey === 'liveTemplatesEnabled') {
+      patch.enabled =
+        typeof snapshot.liveTemplatesEnabled === 'boolean' ? snapshot.liveTemplatesEnabled : true
+    }
+    if (!changedKey || changedKey === 'liveTemplatesExpandOnTab') {
+      patch.expandOnTab =
+        typeof snapshot.liveTemplatesExpandOnTab === 'boolean'
+          ? snapshot.liveTemplatesExpandOnTab
+          : true
+    }
+    this.applyLiveTemplateSettings(patch)
+  }
+
+  private async hydrateLiveTemplates(): Promise<void> {
+    if (this.isDestroyed || typeof window === 'undefined' || !window.orca?.plugin?.request) return
+    try {
+      const res = await this.requestPlugin<{
+        entries?: LiveTemplateEntry[]
+        revision?: number
+      }>('liveTemplates.list', undefined, { priority: 'background' })
+      if (this.isDestroyed || !res || !Array.isArray(res.entries)) return
+      this.applyLiveTemplatesState(res.entries, res.revision)
+    } catch {
+      // Non-blocking when worker is booting or mocked minimally
+    }
+  }
+
+  private async hydrateLiveTemplateSettings(changedKey?: string): Promise<void> {
+    if (typeof window === 'undefined' || typeof window.orca?.settings?.get !== 'function') {
+      return
+    }
+    try {
+      const targetKeys = changedKey
+        ? [changedKey]
+        : ['liveTemplatesEnabled', 'liveTemplatesExpandOnTab']
+      const snapshot = await readCoalescedOrcaSettings(
+        window.orca.settings,
+        targetKeys,
+        (fn, opts) => this.rpcScheduler.schedule(fn, opts)
+      )
+      if (this.isDestroyed) return
+      this.applyLiveTemplateSettingsSnapshot(snapshot, changedKey)
     } catch {
       // Ignore if host settings are unavailable
     }
@@ -5945,6 +6121,7 @@ export class DatanoaStudioEditor {
   public applyLocale(): void {
     this.appliedLocale = getLocale()
     this.refreshDomStaticLabels?.()
+    this.activeLiveTemplatesModalHandle?.refreshLocale?.()
     this.updateStagedActionButtons(this.dataGrid?.getStagedCount?.() ?? 0)
     this.syncLanguageButtonState()
     this.sqlConsole?.setPhrases()
@@ -14391,6 +14568,49 @@ export class DatanoaStudioEditor {
     })
   }
 
+  private openLiveTemplatesModal(): void {
+    if (this.isDestroyed) return
+    const conn = this.getActiveConnection()
+    let handle: SharedLiveTemplatesModalHandle | null = null
+    handle = openSharedLiveTemplatesModal({
+      requestPlugin: <T = unknown>(method: string, payload?: Record<string, unknown>) =>
+        this.requestPlugin<T>(method, payload),
+      activeDialect: conn?.driver,
+      liveTemplatesEnabled: this.liveTemplatesEnabled,
+      liveTemplatesExpandOnTab: this.liveTemplatesExpandOnTab,
+      selectedSql: this.sqlConsole?.getSelectedSql() || undefined,
+      mountModal: (modalEl, canClose, onDismiss) =>
+        this.mountStudioModal(modalEl, canClose, () => {
+          if (this.activeLiveTemplatesModalHandle === handle) {
+            this.activeLiveTemplatesModalHandle = null
+          }
+          onDismiss?.()
+        }),
+      closeModal: () => this.closeActiveModal(),
+      onSettingsChanged: (next) => {
+        this.applyLiveTemplateSettings({
+          enabled: next.enabled,
+          expandOnTab: next.expandOnTab,
+        })
+      },
+      onTemplatesChanged: (entries, revision) => {
+        this.applyLiveTemplatesState(entries, revision)
+      },
+      onInsertTemplate: (template) => {
+        if (this.activeViewMode !== 'sql' && this.activeViewMode !== 'split') {
+          this.switchMode('sql')
+        }
+        this.sqlConsole?.insertLiveTemplate(template)
+      },
+      onStatus: (message) => {
+        if (message) this.updateStatus(message)
+      },
+    })
+    if (handle.isOpen()) {
+      this.activeLiveTemplatesModalHandle = handle
+    }
+  }
+
   private openCommandPalette(): void {
     openStudioCommandPalette({
       mountModal: (modalEl, canClose) => this.mountStudioModal(modalEl, canClose),
@@ -14431,6 +14651,7 @@ export class DatanoaStudioEditor {
       switchMode: (mode) => this.switchMode(mode),
       toggleQueryHistory: () => this.toggleQueryHistory(),
       openSavedQueriesModal: () => this.openSavedQueriesModal(),
+      openLiveTemplatesModal: () => this.openLiveTemplatesModal(),
       handleRefreshAction: () => this.handleRefreshAction(),
       openShortcutsModal: () => this.openShortcutsModal(),
       openMcpSettingsModal: () => {
@@ -15082,6 +15303,8 @@ export class DatanoaStudioEditor {
     this.closeSidebarContextMenu()
     this.closeTopbarPopover()
     this.closeColumnsPopover()
+    this.activeLiveTemplatesModalHandle?.close?.()
+    this.activeLiveTemplatesModalHandle = null
     this.closeActiveModal()
 
     this.replaceSub?.dispose()

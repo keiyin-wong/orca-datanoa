@@ -15,6 +15,7 @@ const BACKGROUND_METHODS = new Set([
   'schema.countRows',
   'data.releasePageChunks',
   'logs.list',
+  'liveTemplates.list',
   'ai.status.get',
   'mcp.settings.get',
   'drivers.list',
@@ -48,6 +49,7 @@ const RETRYABLE_READ_METHODS = new Set([
   'workspace.listScopes',
   'query.history.list',
   'queries.saved.list',
+  'liveTemplates.list',
   'tx.status',
   'drivers.list',
   'drivers.inspectLocal',
@@ -588,6 +590,10 @@ export function createSessionSnapshotCoalescer(sendFn) {
 }
 
 const bulkSettingsSupportByApi = new WeakMap()
+const BACKGROUND_FALLBACK_SETTING_KEYS = new Set([
+  'liveTemplatesEnabled',
+  'liveTemplatesExpandOnTab',
+])
 
 /**
  * Reads Orca plugin settings with minimal host IPC round-trips:
@@ -604,17 +610,20 @@ export async function readCoalescedOrcaSettings(settingsApi, keys, scheduleFn) {
   const keyList = Array.isArray(keys)
     ? keys.filter((k) => typeof k === 'string' && k.length > 0)
     : []
-  const runScheduled = (fn) =>
+  const runScheduled = (fn, priority = 'foreground') =>
     typeof scheduleFn === 'function'
       ? scheduleFn(() => Promise.resolve(fn()), {
           method: 'host:settings.get',
-          priority: 'foreground',
+          priority,
         })
       : Promise.resolve(fn())
 
   if (keyList.length === 1) {
     try {
-      const val = await runScheduled(() => settingsApi.get(keyList[0]))
+      const val = await runScheduled(
+        () => settingsApi.get(keyList[0]),
+        BACKGROUND_FALLBACK_SETTING_KEYS.has(keyList[0]) ? 'background' : 'foreground'
+      )
       return val !== undefined ? { [keyList[0]]: val } : {}
     } catch {
       return {}
@@ -655,7 +664,10 @@ export async function readCoalescedOrcaSettings(settingsApi, keys, scheduleFn) {
   const out = {}
   for (const key of keyList) {
     try {
-      const val = await runScheduled(() => settingsApi.get(key))
+      const val = await runScheduled(
+        () => settingsApi.get(key),
+        BACKGROUND_FALLBACK_SETTING_KEYS.has(key) ? 'background' : 'foreground'
+      )
       if (val !== undefined) out[key] = val
     } catch (err) {
       if (

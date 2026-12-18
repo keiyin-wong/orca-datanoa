@@ -401,6 +401,57 @@ export interface SavedQueryEntry {
   updatedAt: number
 }
 
+export type LiveTemplateDialectScope = 'all' | 'sql' | DatabaseDriverType
+
+export interface LiveTemplateEntry {
+  id: string
+  abbreviation: string
+  description: string
+  body: string
+  dialects: LiveTemplateDialectScope[]
+  group?: string
+  enabled: boolean
+  builtIn?: boolean
+  isModified?: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface LiveTemplateBuiltInOverride {
+  abbreviation?: string
+  description?: string
+  body?: string
+  dialects?: LiveTemplateDialectScope[]
+  group?: string
+  enabled?: boolean
+  updatedAt: number
+}
+
+export interface LiveTemplatesStoredState {
+  version: 1
+  custom: LiveTemplateEntry[]
+  builtInOverrides: Record<string, LiveTemplateBuiltInOverride>
+}
+
+export interface LiveTemplateSaveInput {
+  id?: string
+  abbreviation: string
+  description?: string
+  body: string
+  dialects: LiveTemplateDialectScope[]
+  group?: string
+  enabled?: boolean
+}
+
+export interface LiveTemplatesImportResult {
+  ok: true
+  imported: number
+  skipped: number
+  errors: string[]
+  entries: LiveTemplateEntry[]
+  revision: number
+}
+
 export interface QueryHistoryEntry {
   id: string
   timestamp: number
@@ -1012,6 +1063,30 @@ interface DatanoaPluginRequests {
     input: { id: string }
     output: { ok: boolean }
   }
+  'liveTemplates.list': {
+    input?: Record<string, never>
+    output: { entries: LiveTemplateEntry[]; revision: number }
+  }
+  'liveTemplates.save': {
+    input: LiveTemplateSaveInput
+    output: { ok: true; entry: LiveTemplateEntry; entries: LiveTemplateEntry[]; revision: number }
+  }
+  'liveTemplates.toggle': {
+    input: { id: string; enabled: boolean }
+    output: { ok: true; entry: LiveTemplateEntry; revision: number }
+  }
+  'liveTemplates.delete': {
+    input: { id: string }
+    output: { ok: true; revision: number }
+  }
+  'liveTemplates.resetBuiltIns': {
+    input?: { id?: string }
+    output: { ok: true; entries: LiveTemplateEntry[]; revision: number }
+  }
+  'liveTemplates.import': {
+    input: { templates: unknown[]; mode?: 'merge' | 'replace-custom' }
+    output: LiveTemplatesImportResult
+  }
   'tx.status': {
     input: { connectionId: string }
     output: TransactionState
@@ -1315,6 +1390,20 @@ interface DatanoaPluginRequests {
       profileIds: string[]
     }
     output: { token: string }
+  }
+  'mcp.client.update': {
+    input:
+      | {
+          clientId: string
+          label?: string
+          profileIds: string[]
+        }
+      | {
+          clientId: string
+          label?: string
+          addProfileIds: string[]
+        }
+    output: { ok: true; client: McpClientSummary }
   }
   'mcp.client.revoke': {
     input: {
@@ -1698,6 +1787,7 @@ interface DatanoaPluginPanelEvents {
   'logs.updated': PluginLogsUpdatedEvent
   'mcp.approval.requested': { id: string }
   'mcp.approval.closed': { id: string }
+  'liveTemplates.changed': { revision: number; count: number }
 }
 
 export type PluginPanelEvents = DatanoaPluginPanelEvents

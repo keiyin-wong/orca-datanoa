@@ -3039,6 +3039,7 @@ export const EDITOR_BASE_STYLE = `
   .datanoa-status-actions .datanoa-status-ai-btn.tone-neutral,
   .datanoa-status-actions .datanoa-mcp-btn.tone-neutral {
     background: transparent;
+    border-color: var(--border);
     color: var(--muted);
   }
 
@@ -3062,7 +3063,20 @@ export const EDITOR_BASE_STYLE = `
 
   .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-item[data-state='off'] {
     color: var(--muted);
-    opacity: 0.72;
+    opacity: 0.68;
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-item[data-state='on'] {
+    color: var(--text);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-item[data-state='setup'],
+  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-item[data-state='slow'] {
+    color: var(--warn);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-item[data-state='error'] {
+    color: var(--danger);
   }
 
   .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-role-full {
@@ -3073,9 +3087,9 @@ export const EDITOR_BASE_STYLE = `
     display: inline;
   }
 
-  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-dot {
-    width: 6px;
-    height: 6px;
+  .datanoa-status-actions .datanoa-status-ai-btn .datanoa-ai-dot,
+  .datanoa-status-actions .datanoa-mcp-btn .datanoa-mcp-dot {
+    display: none;
   }
 
   html.light .datanoa-status-actions .datanoa-status-ai-btn,
@@ -3084,6 +3098,47 @@ export const EDITOR_BASE_STYLE = `
   body.light .datanoa-status-actions .datanoa-mcp-btn {
     background: var(--bg);
     border-color: var(--border);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-success,
+  html.light .datanoa-status-actions .datanoa-status-ai-btn.tone-success,
+  body.light .datanoa-status-actions .datanoa-status-ai-btn.tone-success,
+  .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='listening'],
+  html.light .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='listening'],
+  body.light .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='listening'] {
+    border-color: color-mix(in srgb, var(--ok) 58%, var(--border));
+    color: var(--text);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-success:hover:not(:disabled),
+  .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='listening']:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--ok) 78%, var(--border));
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-warn,
+  html.light .datanoa-status-actions .datanoa-status-ai-btn.tone-warn,
+  body.light .datanoa-status-actions .datanoa-status-ai-btn.tone-warn {
+    border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+    color: var(--text);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-warn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--warn) 80%, var(--border));
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-danger,
+  html.light .datanoa-status-actions .datanoa-status-ai-btn.tone-danger,
+  body.light .datanoa-status-actions .datanoa-status-ai-btn.tone-danger,
+  .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='error'],
+  html.light .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='error'],
+  body.light .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='error'] {
+    border-color: color-mix(in srgb, var(--danger) 62%, var(--border));
+    color: var(--danger);
+  }
+
+  .datanoa-status-actions .datanoa-status-ai-btn.tone-danger:hover:not(:disabled),
+  .datanoa-status-actions .datanoa-mcp-btn[data-mcp-status='error']:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--danger) 82%, var(--border));
   }
 
   .datanoa-mcp-dot {

@@ -5,6 +5,7 @@ import {
   EditorView,
   EditorState,
   Compartment,
+  Prec,
   keymap,
   sql,
   SQLite,
@@ -12,7 +13,11 @@ import {
   MySQL,
   MariaSQL,
   autocompletion,
+  clearSnippet,
+  closeCompletion,
   completionKeymap,
+  completionStatus,
+  snippetKeymap,
   defaultKeymap,
   history,
   historyKeymap,
@@ -34,12 +39,18 @@ import {
   bracketMatching,
   placeholder,
 } from '../../vendor/codemirror.js'
-import { clearGhostEffect, createCmInlineAiExtension, notifyAiAvailabilityChanged } from '../shared-cm-inline-ai.js'
+import {
+  clearGhostEffect,
+  createCmInlineAiExtension,
+  ghostStateField,
+  notifyAiAvailabilityChanged,
+} from '../shared-cm-inline-ai.js'
 import {
   createCmKeymapExtension,
   getVimModeSnapshot,
   insertTextAtEditorCursor,
   isModalKeymapActive,
+  isModalNonInsertMode,
   normalizeShortcutSettings,
 } from '../shared-cm-keymap.js'
 import {
@@ -54,6 +65,14 @@ import { resolveSqlExecutionSpan, resolveSqlReplacementSpan } from '../shared-sq
 import { computePanelSqlCompletions } from './panel-sql-tabs.js'
 import { bindCtrlWheelHorizontalScroll } from '../shared-wheel-scroll.js'
 import { getCodeMirrorPhrases } from '../shared-i18n.js'
+import { BUILTIN_LIVE_TEMPLATES } from '../shared-live-templates.js'
+import {
+  createCmLiveTemplatesExtension,
+  createLiveTemplateCompletionSource,
+  expandLiveTemplateInView,
+  hasActiveLiveTemplateSnippet,
+  tryExpandExactLiveTemplateAtCursor,
+} from '../shared-cm-live-templates.js'
 
 export function extractPanelCaretStatementSql(state, activeDriver) {
   const sel = state?.selection?.main
@@ -497,6 +516,80 @@ function buildEditorTheme(typography, isLightTheme) {
         fontSize: '11px',
         marginLeft: '8px',
       },
+      '.cm-completionIcon-snippet': {
+        width: 'auto',
+        opacity: '1',
+        paddingRight: '8px',
+      },
+      '.cm-completionIcon-snippet:after': {
+        content: "'<>'",
+        display: 'inline-block',
+        padding: '0 4px',
+        border: '1px solid var(--border-strong)',
+        borderRadius: '3px',
+        fontFamily: 'var(--mono, monospace)',
+        fontSize: '10px',
+        fontWeight: '500',
+        lineHeight: '14px',
+        color: 'var(--t2)',
+      },
+      '.cm-snippetField': {
+        borderRadius: '3px',
+        backgroundColor: 'color-mix(in srgb, var(--accent-ring) 14%, transparent)',
+        outline: '1px solid color-mix(in srgb, var(--accent-ring) 38%, transparent)',
+      },
+      '.cm-snippetFieldPosition': {
+        borderLeft: '1.5px solid var(--accent-ring)',
+      },
+      '.cm-tooltip.cm-completionInfo': {
+        padding: '0',
+      },
+      '.cm-lt-info-card': {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        padding: '8px 12px',
+        maxWidth: '360px',
+        borderRadius: 'var(--radius-control, 4px)',
+        backgroundColor: 'var(--surface)',
+        color: 'var(--t1)',
+      },
+      '.cm-lt-info-head': {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        paddingBottom: '8px',
+        borderBottom: '1px solid var(--border)',
+        fontSize: '11.5px',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      '.cm-lt-info-abbr': {
+        padding: '0 4px',
+        border: '1px solid var(--border-strong)',
+        borderRadius: 'var(--radius-control, 4px)',
+        fontFamily: 'var(--mono, monospace)',
+        fontWeight: '500',
+        color: 'var(--t1)',
+      },
+      '.cm-lt-info-desc': {
+        color: 'var(--t2)',
+      },
+      '.cm-lt-info-scope': {
+        fontFamily: 'var(--mono, monospace)',
+        fontSize: '10.5px',
+        letterSpacing: '0',
+        color: 'var(--t3)',
+      },
+      '.cm-lt-info-code': {
+        margin: '0',
+        padding: '0',
+        fontFamily: 'var(--mono, monospace)',
+        fontSize: '11.5px',
+        lineHeight: '1.45',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'pre-wrap',
+        color: 'var(--t1)',
+      },
       '.cm-placeholder': {
         color: isLightTheme ? '#8a8a8a' : 'var(--t3, #6e6e6e)',
         pointerEvents: 'none',
@@ -565,7 +658,7 @@ function resolvePanelCompletionFacetData(dialect) {
   }
 }
 
-export function buildPanelCompletionExtension(dialect, schema = {}, activeTable = undefined) {
+export function buildPanelCompletionExtension(dialect, schema = {}, activeTable = undefined, extraSources = []) {
   const smartSource = (context) => {
     const docText = context.state.doc.toString()
     const computed = computePanelSqlCompletions(
@@ -585,7 +678,8 @@ export function buildPanelCompletionExtension(dialect, schema = {}, activeTable 
   }
   return [
     autocompletion({
-      override: [smartSource],
+      // Extra sources (live templates) run beside smartSource so its null contracts stay untouched
+      override: [smartSource, ...extraSources],
       activateOnTyping: true,
       maxRenderedOptions: 40,
     }),
@@ -627,6 +721,82 @@ export function createPanelCodeMirrorEditor(options) {
     options?.phrases && typeof options.phrases === 'object'
       ? options.phrases
       : getCodeMirrorPhrases()
+  let liveTemplates = Array.isArray(options?.liveTemplates)
+    ? options.liveTemplates
+    : BUILTIN_LIVE_TEMPLATES
+  let liveTemplatesEnabled = options?.liveTemplatesEnabled !== false
+  let liveTemplatesExpandOnTab = options?.liveTemplatesExpandOnTab !== false
+
+  function resolveLiveTemplateContext() {
+    return {
+      activeSchema: options?.getActiveSchema?.(),
+      activeTable: options?.getActiveTable?.() ?? currentTable,
+    }
+  }
+
+  // Closures read live bindings so setLiveTemplates/settings never reconfigure compartments
+  const liveTemplateOptions = {
+    getTemplates: () => liveTemplates,
+    getDialect: () => currentDialect,
+    getEnabled: () => liveTemplatesEnabled,
+    getExpandOnTab: () => liveTemplatesExpandOnTab,
+    getContext: resolveLiveTemplateContext,
+    onBeforeExpand: (v) => v.dispatch({ effects: clearGhostEffect.of(undefined) }),
+    isModalMode: (v) => isModalNonInsertMode(v),
+  }
+  const liveTemplateSource = createLiveTemplateCompletionSource(liveTemplateOptions)
+
+  function buildVimSnippetEscapeGuard() {
+    // In Vim Insert mode, clear active snippet + collapse placeholder selection before
+    // defaultKeymap's simplifySelection can swallow Escape, letting Vim return to Normal mode.
+    return Prec.highest(
+      EditorView.domEventHandlers({
+        keydown(event, view) {
+          if (event.key !== 'Escape' || event.ctrlKey || event.altKey || event.metaKey) {
+            return false
+          }
+          if (!isModalKeymapActive(view) || isModalNonInsertMode(view)) {
+            return false
+          }
+          if (view.state.field(ghostStateField, false)) {
+            return false
+          }
+          if (!hasActiveLiveTemplateSnippet(view.state)) {
+            return false
+          }
+          clearSnippet(view)
+          if (completionStatus(view.state) !== null) {
+            closeCompletion(view)
+          }
+          const sel = view.state.selection.main
+          if (!sel.empty) {
+            view.dispatch({ selection: { anchor: sel.head } })
+          }
+          return false
+        },
+      })
+    )
+  }
+
+  function buildLiveTemplateExtensions() {
+    // Disable CM6's lazily appended Prec.highest default snippetKeymap so our priority chain
+    // (accept completion -> snippet field -> direct Tab expand) runs identically with/without AI.
+    const sharedGuards = [snippetKeymap.of([]), buildVimSnippetEscapeGuard()]
+    if (!options?.aiInline) {
+      return [...sharedGuards, createCmLiveTemplatesExtension(liveTemplateOptions)]
+    }
+    // The AI extension owns Tab/Shift-Tab/Escape (Prec.highest); the fallback keymap stays inert
+    // so a single key press is never handled twice (e.g. the WCAG escape-armed Tab).
+    return [
+      ...sharedGuards,
+      createCmInlineAiExtension({
+        ...options.aiInline,
+        getDialect: () => currentDialect,
+        tryExpandLiveTemplate: (v) => tryExpandExactLiveTemplateAtCursor(v, liveTemplateOptions),
+      }),
+      createCmLiveTemplatesExtension({ ...liveTemplateOptions, isModalMode: () => true }),
+    ]
+  }
 
   function syncEmptyAttr(view) {
     if (!parent) return
@@ -638,7 +808,7 @@ export function createPanelCodeMirrorEditor(options) {
   }
 
   function buildCompletionExtension() {
-    return buildPanelCompletionExtension(currentDialect, currentSchema, currentTable)
+    return buildPanelCompletionExtension(currentDialect, currentSchema, currentTable, [liveTemplateSource])
   }
 
   function buildKeymapExtension() {
@@ -683,9 +853,7 @@ export function createPanelCodeMirrorEditor(options) {
       placeholderCompartment.of(currentPlaceholder ? placeholder(currentPlaceholder) : []),
       phrasesCompartment.of(currentPhrases ? EditorState.phrases.of(currentPhrases) : []),
       createCmSqlLintExtension({ getDialect: () => currentDialect }),
-      ...(options?.aiInline
-        ? [createCmInlineAiExtension({ ...options.aiInline, getDialect: () => currentDialect })]
-        : []),
+      ...buildLiveTemplateExtensions(),
       keymapCompartment.of(buildKeymapExtension()),
       keymap.of([
         ...completionKeymap,
@@ -856,6 +1024,25 @@ export function createPanelCodeMirrorEditor(options) {
     },
     clearDbSyntaxError() {
       view.dispatch({ effects: clearDbSqlErrorEffect.of(undefined) })
+    },
+    setLiveTemplates(entries) {
+      if (!Array.isArray(entries)) return
+      liveTemplates = entries
+    },
+    setLiveTemplateSettings(opts) {
+      if (typeof opts?.enabled === 'boolean') liveTemplatesEnabled = opts.enabled
+      if (typeof opts?.expandOnTab === 'boolean') liveTemplatesExpandOnTab = opts.expandOnTab
+    },
+    insertLiveTemplate(template) {
+      view.dispatch({ effects: clearGhostEffect.of(undefined) })
+      const inserted = expandLiveTemplateInView(view, template, resolveLiveTemplateContext())
+      if (!inserted) return false
+      syncEmptyAttr(view)
+      view.focus()
+      return true
+    },
+    hasActiveLiveTemplate() {
+      return hasActiveLiveTemplateSnippet(view.state)
     },
     destroy() {
       detachWheelScroll()

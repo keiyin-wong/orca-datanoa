@@ -7,10 +7,15 @@ import {
   ViewPlugin,
   WidgetType,
   acceptCompletion,
+  clearSnippet,
   closeCompletion,
   completionStatus,
   getCM,
+  hasNextSnippetField,
+  hasPrevSnippetField,
   keymap,
+  nextSnippetField,
+  prevSnippetField,
 } from '../vendor/codemirror.js'
 import {
   isModalKeymapActive as isSharedModalKeymapActive,
@@ -755,6 +760,13 @@ function clearGhostCommand(view) {
   return true
 }
 
+export function isSnippetSessionActive(state) {
+  if (!state) {
+    return false
+  }
+  return hasNextSnippetField(state) || hasPrevSnippetField(state)
+}
+
 class LiveModelTracker {
   constructor(view) {
     this._view = view
@@ -804,6 +816,8 @@ export function createCmInlineAiExtension(options) {
   const onMetric = options?.onMetric
   const onRequestError =
     typeof options?.onRequestError === 'function' ? options.onRequestError : undefined
+  const tryExpandLiveTemplate =
+    typeof options?.tryExpandLiveTemplate === 'function' ? options.tryExpandLiveTemplate : null
   const isModalMode = (view) => {
     if (typeof options?.isModalMode === 'function') {
       return Boolean(options.isModalMode(view))
@@ -819,6 +833,7 @@ export function createCmInlineAiExtension(options) {
     }
     return Boolean(getCM(view)?.state?.vim) || isSharedModalKeymapActive(view)
   }
+  const isModalInsertMode = (view) => isModalKeymap(view) && !isModalMode(view)
 
   const ghostDecorations = EditorViewDecorationsFromField()
 
@@ -956,7 +971,7 @@ export function createCmInlineAiExtension(options) {
       }
 
       scheduleDocChangeTrigger(vu, offset, minDelayOverride = null) {
-        if (isModalMode(vu.view)) {
+        if (isModalMode(vu.view) || isSnippetSessionActive(vu.state)) {
           return
         }
         const expectedVersion = this.docVersion
@@ -1092,7 +1107,8 @@ export function createCmInlineAiExtension(options) {
           typeof requestCompletion !== 'function' ||
           vu.state.readOnly ||
           vu.state.doc.length === 0 ||
-          isModalMode(vu.view)
+          isModalMode(vu.view) ||
+          isSnippetSessionActive(vu.state)
         ) {
           return
         }
@@ -1181,6 +1197,10 @@ export function createCmInlineAiExtension(options) {
           return
         }
         const state = this.view.state
+        if (!manual && mode === 'auto' && isSnippetSessionActive(state)) {
+          this.cancelPending()
+          return
+        }
         if (this.docVersion !== expectedVersion) return
         if (!state.selection.main.empty || state.selection.main.head !== offset) return
 
@@ -1314,6 +1334,11 @@ export function createCmInlineAiExtension(options) {
       escapeTabArmed = false
       return false
     }
+    if (isSnippetSessionActive(view.state)) {
+      clearSnippet(view)
+      escapeTabArmed = false
+      return !isModalInsertMode(view)
+    }
     if (isModalKeymap(view)) {
       escapeTabArmed = false
       return false
@@ -1332,6 +1357,30 @@ export function createCmInlineAiExtension(options) {
     return true
   }
 
+  function canTriggerAiOnTab(view) {
+    if (!isEnabled() || typeof requestCompletion !== 'function') {
+      return false
+    }
+    const sel = view.state.selection.main
+    if (!sel.empty) {
+      return false
+    }
+    const line = view.state.doc.lineAt(sel.head)
+    const lineTextBefore = line.text.slice(0, sel.head - line.from)
+    const { prefix, suffix, dialect } = sliceCursorWindow(view.state, sel.head)
+    const isolatedForTab = isolateActiveSqlStatement(prefix, suffix, dialect)
+    const canTriggerTabOnNewline =
+      lineTextBefore === '' &&
+      !isolatedForTab.isFreshStatementAfterSemicolon &&
+      !isolatedForTab.terminatedBySemicolon &&
+      isolatedForTab.stmtPrefix.trim().length > 0 &&
+      !/\r?\n[ \t]*\r?\n[ \t]*$/.test(prefix)
+    return (
+      (lineTextBefore.trim().length > 0 || canTriggerTabOnNewline) &&
+      !shouldSkipInlineTrigger(prefix, suffix, dialect)
+    )
+  }
+
   function handleTabKey(view) {
     if (escapeTabArmed) {
       escapeTabArmed = false
@@ -1343,42 +1392,59 @@ export function createCmInlineAiExtension(options) {
     if (acceptGhostFull(view)) {
       return true
     }
-    const sel = view.state.selection.main
-    const line = view.state.doc.lineAt(sel.head)
-    const lineTextBefore = line.text.slice(0, sel.head - line.from)
-    const { prefix, suffix, dialect } = sliceCursorWindow(view.state, sel.head)
-    const isolatedForTab = isolateActiveSqlStatement(prefix, suffix, dialect)
-    const canTriggerTabOnNewline =
-      lineTextBefore === '' &&
-      !isolatedForTab.isFreshStatementAfterSemicolon &&
-      !isolatedForTab.terminatedBySemicolon &&
-      isolatedForTab.stmtPrefix.trim().length > 0 &&
-      !/\r?\n[ \t]*\r?\n[ \t]*$/.test(prefix)
-    const canTriggerAi =
-      isEnabled() &&
-      typeof requestCompletion === 'function' &&
-      sel.empty &&
-      (lineTextBefore.trim().length > 0 || canTriggerTabOnNewline) &&
-      !shouldSkipInlineTrigger(prefix, suffix, dialect)
-
     if (completionStatus(view.state) === 'active') {
-      // Allow CM6 completion acceptance BEFORE inline AI trigger so Tab never breaks autocomplete
+      // Allow CM6 completion acceptance BEFORE snippet/live-template/inline AI so Tab never breaks autocomplete
       if (acceptCompletion(view)) {
         return true
       }
-      if (canTriggerAi) {
+      if (hasNextSnippetField(view.state)) {
+        closeCompletion(view)
+        if (nextSnippetField(view)) {
+          return true
+        }
+      }
+      if (tryExpandLiveTemplate) {
+        closeCompletion(view)
+        if (tryExpandLiveTemplate(view)) {
+          return true
+        }
+      }
+      if (canTriggerAiOnTab(view)) {
         closeCompletion(view)
         view.plugin(plugin)?.triggerImmediate()
         return true
       }
-      return insertTabSpaces(view, sel)
+      return insertTabSpaces(view, view.state.selection.main)
     }
 
-    if (canTriggerAi) {
+    if (hasNextSnippetField(view.state) && nextSnippetField(view)) {
+      return true
+    }
+    if (tryExpandLiveTemplate && tryExpandLiveTemplate(view)) {
+      return true
+    }
+    if (canTriggerAiOnTab(view)) {
       view.plugin(plugin)?.triggerImmediate()
       return true
     }
-    return insertTabSpaces(view, sel)
+    return insertTabSpaces(view, view.state.selection.main)
+  }
+
+  function handleShiftTabKey(view) {
+    if (escapeTabArmed) {
+      escapeTabArmed = false
+      return false
+    }
+    if (view.state.readOnly || isModalMode(view)) {
+      return false
+    }
+    if (hasPrevSnippetField(view.state)) {
+      if (completionStatus(view.state) === 'active') {
+        closeCompletion(view)
+      }
+      return prevSnippetField(view)
+    }
+    return false
   }
 
   function triggerManualEditCommand(view) {
@@ -1400,14 +1466,27 @@ export function createCmInlineAiExtension(options) {
   const modalEscapeGuard = Prec.highest(
     EditorView.domEventHandlers({
       keydown(event, view) {
-        if (
-          event.key === 'Escape' &&
-          !event.ctrlKey &&
-          !event.altKey &&
-          !event.metaKey &&
-          clearGhostCommand(view)
-        ) {
+        if (event.key !== 'Escape' || event.ctrlKey || event.altKey || event.metaKey) {
+          return false
+        }
+        if (clearGhostCommand(view)) {
           escapeTabArmed = false
+          event.preventDefault()
+          event.stopPropagation()
+          return true
+        }
+        if (completionStatus(view.state) === 'active' && !isModalInsertMode(view)) {
+          return false
+        }
+        if (isSnippetSessionActive(view.state)) {
+          clearSnippet(view)
+          escapeTabArmed = false
+          if (isModalInsertMode(view)) {
+            if (completionStatus(view.state) === 'active') {
+              closeCompletion(view)
+            }
+            return false
+          }
           event.preventDefault()
           event.stopPropagation()
           return true
@@ -1426,6 +1505,7 @@ export function createCmInlineAiExtension(options) {
     Prec.highest(
       keymap.of([
         { key: 'Tab', run: handleTabKey },
+        { key: 'Shift-Tab', run: handleShiftTabKey },
         { key: 'Alt-\\', run: triggerManualEditCommand },
         { key: 'Mod-ArrowRight', run: acceptGhostWord },
         { key: 'Mod-Alt-ArrowRight', run: acceptGhostLine },

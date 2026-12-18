@@ -416,6 +416,19 @@ export function createPanelSqlController(ctx) {
         initialDoc: DEFAULT_PANEL_SQL,
         dialect: getActiveConn()?.driver || 'sqlite',
         schema: currentSchemaMap,
+        ...(Array.isArray(ctx.liveTemplates) ? { liveTemplates: ctx.liveTemplates } : {}),
+        ...(typeof ctx.liveTemplatesEnabled === 'boolean'
+          ? { liveTemplatesEnabled: ctx.liveTemplatesEnabled }
+          : {}),
+        ...(typeof ctx.liveTemplatesExpandOnTab === 'boolean'
+          ? { liveTemplatesExpandOnTab: ctx.liveTemplatesExpandOnTab }
+          : {}),
+        getActiveSchema: () =>
+          (typeof ctx.getActiveSchema === 'function' ? ctx.getActiveSchema() : state.activeSchema) ||
+          undefined,
+        getActiveTable: () =>
+          (typeof ctx.getActiveTable === 'function' ? ctx.getActiveTable() : state.activeTable) ||
+          undefined,
         isLightTheme: Boolean(
           typeof document !== 'undefined' &&
             (document.documentElement.classList.contains('light') ||
@@ -868,6 +881,44 @@ export function createPanelSqlController(ctx) {
 
   function openSqlFindReplace() {
     cmEditor?.openFindReplace?.()
+  }
+
+  function setLiveTemplates(entries) {
+    cmEditor?.setLiveTemplates?.(entries)
+  }
+
+  function setLiveTemplateSettings(opts) {
+    cmEditor?.setLiveTemplateSettings?.(opts)
+  }
+
+  function insertLiveTemplate(template) {
+    if (!cmEditor || typeof cmEditor.insertLiveTemplate !== 'function') return false
+    const inserted = cmEditor.insertLiveTemplate(template)
+    if (inserted) {
+      consoleTabs.updateActiveSql(cmEditor.getValue(), cmEditor.getCursorOffset?.())
+      savePanelViewState?.()
+      return true
+    }
+    return false
+  }
+
+  function hasActiveLiveTemplate() {
+    return Boolean(cmEditor?.hasActiveLiveTemplate?.())
+  }
+
+  function getSelectedSql() {
+    return cmEditor?.getSelectedText?.() || ''
+  }
+
+  function isSqlEditorTarget(target) {
+    if (!cmEditor) return false
+    if (cmEditor.view?.hasFocus) return true
+    if (!target || typeof target !== 'object') return false
+    const el = target.nodeType === 1 ? target : target.parentElement
+    if (!el) return false
+    if (mountEl && typeof mountEl.contains === 'function' && mountEl.contains(el)) return true
+    if (cmEditor.view?.contentDOM && cmEditor.view.contentDOM.contains?.(el)) return true
+    return Boolean(el.closest?.('.cm-content'))
   }
 
   function destroySqlEditor() {
@@ -3871,7 +3922,13 @@ export function createPanelSqlController(ctx) {
     setSqlTypography,
     applySqlKeymapSettings,
     isSqlVimEscapeTarget,
+    isSqlEditorTarget,
     openSqlFindReplace,
+    setLiveTemplates,
+    setLiveTemplateSettings,
+    insertLiveTemplate,
+    hasActiveLiveTemplate,
+    getSelectedSql,
     destroySqlEditor,
     renderConsoleTabs,
     addConsoleTab,

@@ -113,6 +113,7 @@ export interface CmInlineAiOptions {
   connectionId?: string | null
   isModalMode?: (view: EditorView) => boolean
   isModalKeymap?: (view: EditorView) => boolean
+  tryExpandLiveTemplate?: (view: EditorView) => boolean
   requestCompletion: (input: {
     prefix: string
     suffix: string
@@ -130,5 +131,7 @@ export interface CmInlineAiOptions {
   onMetric?: (id: number, kind: AiMetricKind) => void
   onRequestError?: (err: unknown, context?: CmInlineAiRequestErrorContext) => void
 }
+
+export function isSnippetSessionActive(state: EditorState | null | undefined): boolean
 
 export function createCmInlineAiExtension(options: CmInlineAiOptions): Extension

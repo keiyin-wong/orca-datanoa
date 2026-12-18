@@ -3,6 +3,7 @@
 
 import { isReservedFolderName, normalizeConnectionFolderKey } from '../shared-connection-order.js'
 import { getDriverCapabilityNotice } from '../shared-driver-capabilities.js'
+import { getMcpDraftEligibility } from '../shared-mcp-catalog.js'
 import { getCredentialStatusMessage } from '../shared-connection-credential.js'
 import { workspaceIdsMatch } from '../shared-workspace-id.js'
 import {
@@ -124,6 +125,10 @@ export function createPanelConnectionFormController(ctx) {
   let byodEnginesCount = 0
   let byodGroupExpanded = false
   let orgSafetyExpanded = false
+  let mcpAccessExpanded = false
+  let mcpClients = []
+  let mcpClientsRefreshSeq = 0
+  const selectedMcpClientIds = new Set()
 
   function prefersReducedMotionUi() {
     try {
@@ -209,6 +214,132 @@ export function createPanelConnectionFormController(ctx) {
   function syncOrgSafetyState() {
     setOrgSafetyExpanded(hasNonDefaultOrgSafety())
     syncOrgSafetySummary()
+  }
+
+  function setMcpAccessExpanded(expanded) {
+    mcpAccessExpanded = Boolean(expanded)
+    const grp = $('connMcpAccessGroup')
+    const toggle = $('connMcpAccessToggle')
+    const bodyEl = $('connMcpAccessBody')
+    if (grp) grp.classList.toggle('is-expanded', mcpAccessExpanded)
+    if (toggle) toggle.setAttribute('aria-expanded', mcpAccessExpanded ? 'true' : 'false')
+    if (bodyEl) bodyEl.hidden = !mcpAccessExpanded
+  }
+
+  function getCurrentPanelMcpEligibility() {
+    const existing = state.editingId
+      ? state.connections.find((c) => c && c.id === state.editingId)
+      : state.sourceSecretConnId
+        ? state.connections.find((c) => c && c.id === state.sourceSecretConnId)
+        : null
+    const sshEnabled = Boolean(!state.sshExplicitlyDisabled && existing?.sshEnabled)
+    const optionsVal = isPanelOptionsDriver(state.formDriver)
+      ? $('formOptions')?.value ?? state.formOptions ?? ''
+      : ''
+    return getMcpDraftEligibility({
+      driver: state.formDriver,
+      workspaceScope: $('formWorkspaceScope')?.value || '',
+      sshEnabled,
+      options: optionsVal,
+    })
+  }
+
+  function syncMcpAccessSummary() {
+    const summaryEl = $('connMcpAccessSummary')
+    if (!summaryEl) return
+    const eligibility = getCurrentPanelMcpEligibility()
+    const count = eligibility.eligible ? selectedMcpClientIds.size : 0
+    if (count > 0) {
+      summaryEl.textContent = t('panel.mcp.clientSelectedCount', { count })
+      summaryEl.hidden = false
+    } else {
+      summaryEl.textContent = ''
+      summaryEl.hidden = true
+    }
+  }
+
+  function renderPanelMcpClients() {
+    if (typeof document === 'undefined') return
+    const grp = $('connMcpAccessGroup')
+    const list = $('connMcpClientsList')
+    const hintBox = $('connMcpIneligibleHint')
+    const hintText = $('connMcpIneligibleHintText')
+    if (!grp || !list) return
+    if (state.editingId || mcpClients.length === 0) {
+      grp.hidden = true
+      list.replaceChildren()
+      syncMcpAccessSummary()
+      return
+    }
+    grp.hidden = false
+    const eligibility = getCurrentPanelMcpEligibility()
+    if (hintBox && hintText) {
+      if (!eligibility.eligible) {
+        hintText.textContent = t('panel.mcp.connMcpIneligibleHint', {
+          reason: t(eligibility.reasonKey),
+        })
+        hintBox.hidden = false
+      } else {
+        hintText.textContent = ''
+        hintBox.hidden = true
+      }
+    }
+    list.replaceChildren()
+    for (const client of mcpClients) {
+      const row = document.createElement('label')
+      row.className = `conn-mcp-client-row${!eligibility.eligible ? ' is-disabled' : ''}`
+      const cb = document.createElement('input')
+      cb.type = 'checkbox'
+      cb.value = String(client.id)
+      cb.dataset.connMcpClientId = String(client.id)
+      cb.checked = eligibility.eligible && selectedMcpClientIds.has(String(client.id))
+      cb.disabled = Boolean(state.formBusy || !eligibility.eligible)
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedMcpClientIds.add(String(client.id))
+        else selectedMcpClientIds.delete(String(client.id))
+        syncMcpAccessSummary()
+      })
+      const nameEl = document.createElement('span')
+      nameEl.className = 'conn-mcp-client-name'
+      nameEl.textContent = String(client.label || client.id)
+      const countEl = document.createElement('span')
+      countEl.className = 'conn-mcp-client-count'
+      countEl.textContent = String(Array.isArray(client.profileIds) ? client.profileIds.length : 0)
+      row.append(cb, nameEl, countEl)
+      list.appendChild(row)
+    }
+    syncMcpAccessSummary()
+  }
+
+  async function refreshMcpClientsForForm() {
+    if (!state.formOpen || state.editingId) {
+      renderPanelMcpClients()
+      return
+    }
+    const seq = ++mcpClientsRefreshSeq
+    try {
+      const snap = await rpc('mcp.settings.get', {}, { timeoutMs: 8000 })
+      if (typeof document === 'undefined' || seq !== mcpClientsRefreshSeq || !state.formOpen || state.editingId) return
+      mcpClients = Array.isArray(snap?.clients)
+        ? snap.clients.filter((c) => Boolean(c?.id))
+        : []
+      const validIds = new Set(mcpClients.map((c) => String(c.id)))
+      for (const id of Array.from(selectedMcpClientIds)) {
+        if (!validIds.has(id)) selectedMcpClientIds.delete(id)
+      }
+      renderPanelMcpClients()
+    } catch {
+      if (typeof document === 'undefined' || seq !== mcpClientsRefreshSeq) return
+      mcpClients = []
+      renderPanelMcpClients()
+    }
+  }
+
+  function getSelectedMcpClientIds() {
+    if (state.editingId) return []
+    const eligibility = getCurrentPanelMcpEligibility()
+    if (!eligibility.eligible) return []
+    return Array.from(selectedMcpClientIds)
   }
 
   function clearFormImportSpotlight(clearSourcePill = true) {
@@ -858,6 +989,7 @@ export function createPanelConnectionFormController(ctx) {
     renderDiscoveredItems()
     syncPanelEngineCapNote()
     syncPanelByodBox()
+    renderPanelMcpClients()
     clearFormNotice()
     savePanelViewState?.()
   }
@@ -952,6 +1084,15 @@ export function createPanelConnectionFormController(ctx) {
     }
     setOrgSafetyExpanded(hasNonDefaultOrgSafety())
     syncOrgSafetySummary()
+
+    const mcpToggle = $('connMcpAccessToggle')
+    if (mcpToggle) {
+      mcpToggle.addEventListener('click', () => {
+        setMcpAccessExpanded(!mcpAccessExpanded)
+      })
+    }
+    setMcpAccessExpanded(false)
+    renderPanelMcpClients()
 
     const redisSel = $('formRedisDb')
     redisSel.textContent = ''
@@ -1288,6 +1429,10 @@ export function createPanelConnectionFormController(ctx) {
         if (id === 'formWorkspaceScope') {
           state.pendingWorkspaceScope = null
           syncOrgSafetySummary()
+          renderPanelMcpClients()
+        }
+        if (id === 'formOptions') {
+          renderPanelMcpClients()
         }
         if (id === 'formFolder' || id === 'formReadOnly') {
           syncOrgSafetySummary()
@@ -1455,6 +1600,9 @@ export function createPanelConnectionFormController(ctx) {
     setByodGroupExpanded(false)
     setOrgSafetyExpanded(false)
     syncOrgSafetySummary()
+    selectedMcpClientIds.clear()
+    setMcpAccessExpanded(false)
+    renderPanelMcpClients()
     syncPanelEngineCapNote()
     clearFormImportSpotlight(true)
     clearFormNotice()
@@ -2977,6 +3125,7 @@ export function createPanelConnectionFormController(ctx) {
     syncSshStatusUi()
     renderPanelFolderChips()
     renderWorkspaceScopeOptions()
+    renderPanelMcpClients()
     renderDiscoveredItems()
   }
 
@@ -3010,6 +3159,8 @@ export function createPanelConnectionFormController(ctx) {
     renderDiscoveredItems,
     renderPanelFolderChips,
     refreshPanelByodAndWorkspaces,
+    refreshMcpClientsForForm,
+    getSelectedMcpClientIds,
     setFormControlsBusy,
     ensureUriParsedBeforeAction,
     ensureValidFolderBeforeSubmit,

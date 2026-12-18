@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Zum aktiven Tab wechseln",
   "studio.tab.renamedNotice": "Diese Verbindung wurde in „{name}“ umbenannt und in einem neuen Tab geöffnet. Sie können diesen alten Tab schließen.",
   "studio.tab.deletedNotice": "Diese Verbindung wurde gelöscht. Sie können diesen Tab schließen.",
-  "studio.tab.duplicateGuardNotice": "Diese Datenbankverbindung ist in diesem Arbeitsbereich bereits im Tab „{name}“ geöffnet. Doppelte Tabs sind zur Konfliktvermeidung deaktiviert."
+  "studio.tab.duplicateGuardNotice": "Diese Datenbankverbindung ist in diesem Arbeitsbereich bereits im Tab „{name}“ geöffnet. Doppelte Tabs sind zur Konfliktvermeidung deaktiviert.",
+  "studio.cm.completion.liveTemplate": "Live-Vorlage",
+  "studio.toolbar.templates": "Vorlagen",
+  "studio.toolbar.templatesTitle": "Live-Vorlagen (SQL-Snippets)",
+  "studio.cmd.liveTemplates": "Live-Vorlagen...",
+  "studio.shortcuts.sqlLiveTemplate": "Live-Vorlage erweitern oder zwischen Platzhaltern springen"
 }

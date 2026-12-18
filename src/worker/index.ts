@@ -4,12 +4,14 @@ import { DATANOA_APP_VERSION } from '../shared-constants'
 import { DriverManager } from '../drivers/driver-manager'
 import { CopyImportRegistry } from './copy-import-registry'
 import { ErLayoutStateStore } from './er-layout-state-store'
+import { LiveTemplatesStore } from './live-templates-store'
 import { PageChunkStore } from './page-chunk-store'
 import { createLocalMcpController } from './mcp/controller'
 import { createMcpDatabaseExecutor } from './mcp/database'
 import { registerAiHandlers, type AiHandlersController } from './rpc-ai'
 import { registerConnectionHandlers, type ConnectionHandlersController } from './rpc-connections'
 import { registerDataAndSchemaHandlers } from './rpc-data-schema'
+import { registerLiveTemplateHandlers } from './rpc-live-templates'
 import { registerQueryAndTxHandlers } from './rpc-query-tx'
 import { SchemaCatalog } from './schema-catalog'
 import { SessionManager } from './session-manager'
@@ -61,6 +63,7 @@ let currentSchemaCatalog: SchemaCatalog | null = null
 let currentCopyImportRegistry: CopyImportRegistry | null = null
 let currentTableDisplayStateStore: TableDisplayStateStore | null = null
 let currentErLayoutStateStore: ErLayoutStateStore | null = null
+let currentLiveTemplatesStore: LiveTemplatesStore | null = null
 let currentPageChunkStore: PageChunkStore | null = null
 let currentAiController: AiHandlersController | null = null
 let currentTxOwnership: TxOwnershipController | null = null
@@ -83,6 +86,7 @@ function captureAndResetWorkerHandles() {
     schemaCatalog: currentSchemaCatalog,
     tableDisplayStateStore: currentTableDisplayStateStore,
     erLayoutStateStore: currentErLayoutStateStore,
+    liveTemplatesStore: currentLiveTemplatesStore,
     pageChunkStore: currentPageChunkStore,
     sessionManager: currentSessionManager,
     sshManager: currentSshManager,
@@ -96,12 +100,14 @@ function captureAndResetWorkerHandles() {
   currentSchemaCatalog = null
   currentTableDisplayStateStore = null
   currentErLayoutStateStore = null
+  currentLiveTemplatesStore = null
   currentPageChunkStore = null
   currentSessionManager = null
   currentSshManager = null
   currentLogBuffer = null
   prev.tableDisplayStateStore?.beginTeardown()
   prev.erLayoutStateStore?.beginTeardown()
+  prev.liveTemplatesStore?.beginTeardown()
   prev.mcpController?.beginTeardown()
   return prev
 }
@@ -119,6 +125,8 @@ async function disposeCapturedHandles(
   prev.tableDisplayStateStore?.dispose()
   await prev.erLayoutStateStore?.flush()
   prev.erLayoutStateStore?.dispose()
+  await prev.liveTemplatesStore?.flush()
+  prev.liveTemplatesStore?.dispose()
   prev.pageChunkStore?.clear()
   await prev.sessionManager?.closeAll()
   prev.sshManager?.dispose()
@@ -222,6 +230,20 @@ export default function activate(rawOrca: OrcaWorkerApi): void {
   })
   currentErLayoutStateStore = erLayoutStateStore
 
+  const liveTemplatesStore = new LiveTemplatesStore({
+    orca,
+    beforeLoad: () => waitForPrevTeardown,
+    isActive: isActivationCurrent,
+    onChanged: (event) => {
+      try {
+        orca.panels?.post?.('liveTemplates.changed', event)
+      } catch {
+        // Optional event bus
+      }
+    },
+  })
+  currentLiveTemplatesStore = liveTemplatesStore
+
   const pageChunkStore = new PageChunkStore()
   pageChunkStoreRef = pageChunkStore
   currentPageChunkStore = pageChunkStore
@@ -273,6 +295,7 @@ export default function activate(rawOrca: OrcaWorkerApi): void {
 
   const consumeStudioNavToken = createStudioNavTokenConsumer(orca)
   registerLogHandlers(registerHandler, logBuffer)
+  registerLiveTemplateHandlers({ registerHandler, store: liveTemplatesStore })
   registerHandler('studio.open', async (input) => {
     return await openStudioDocumentInOrca(
       orca,

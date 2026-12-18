@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Ir a la pestaña activa",
   "studio.tab.renamedNotice": "Esta conexión cambió de nombre a \"{name}\" y se abrió en una nueva pestaña. Puedes cerrar esta pestaña anterior.",
   "studio.tab.deletedNotice": "Esta conexión ha sido eliminada. Puedes cerrar esta pestaña.",
-  "studio.tab.duplicateGuardNotice": "Esta conexión ya está abierta en la pestaña \"{name}\" de este espacio de trabajo. Las pestañas duplicadas están deshabilitadas para evitar conflictos."
+  "studio.tab.duplicateGuardNotice": "Esta conexión ya está abierta en la pestaña \"{name}\" de este espacio de trabajo. Las pestañas duplicadas están deshabilitadas para evitar conflictos.",
+  "studio.cm.completion.liveTemplate": "plantilla activa",
+  "studio.toolbar.templates": "Plantillas",
+  "studio.toolbar.templatesTitle": "Plantillas activas (fragmentos SQL)",
+  "studio.cmd.liveTemplates": "Plantillas activas...",
+  "studio.shortcuts.sqlLiveTemplate": "Expandir plantilla activa o saltar entre marcadores"
 }

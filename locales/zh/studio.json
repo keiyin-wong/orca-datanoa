@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "切换到活动标签页",
   "studio.tab.renamedNotice": "此连接已重命名为“{name}”并在新标签页中打开。您可以关闭此旧标签页。",
   "studio.tab.deletedNotice": "此连接已被删除。您可以关闭此标签页。",
-  "studio.tab.duplicateGuardNotice": "此数据库连接已在此工作区的标签页“{name}”中打开。已停用重复标签页以防止冲突。"
+  "studio.tab.duplicateGuardNotice": "此数据库连接已在此工作区的标签页“{name}”中打开。已停用重复标签页以防止冲突。",
+  "studio.cm.completion.liveTemplate": "实时模板",
+  "studio.toolbar.templates": "模板",
+  "studio.toolbar.templatesTitle": "实时模板 (SQL 片段)",
+  "studio.cmd.liveTemplates": "实时模板...",
+  "studio.shortcuts.sqlLiveTemplate": "展开实时模板或跳转占位符"
 }

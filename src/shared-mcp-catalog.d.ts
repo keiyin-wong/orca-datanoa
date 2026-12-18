@@ -80,3 +80,24 @@ export declare function getEligibleClientProfiles<T extends McpProfileSummary>(
   items: readonly T[],
   searchQuery?: string
 ): T[]
+export declare const MCP_TOKEN_PLACEHOLDER_LITERAL: string
+export declare function splitMcpConfigJsonAtTokenPlaceholder(
+  json: string
+): { before: string; after: string } | null
+
+export type McpDraftIneligibleReasonKey =
+  | 'panel.mcp.unsupportedEngineHint'
+  | 'panel.mcp.unsupportedWorkspaceHint'
+  | 'panel.mcp.unsupportedSshHint'
+  | 'panel.mcp.unsupportedOptionsHint'
+
+export declare function getMcpDraftEligibility(
+  draft: {
+    driver?: string | null
+    workspaceScope?: string | null
+    sshEnabled?: boolean | null
+    options?: string | null
+  } | null | undefined
+):
+  | { eligible: true; reasonKey: '' }
+  | { eligible: false; reasonKey: McpDraftIneligibleReasonKey }

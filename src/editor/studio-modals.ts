@@ -107,6 +107,7 @@ export interface StudioCommandPaletteContext extends StudioModalMountContext {
   openFeedbackModal: (initialKind?: 'bug' | 'feature') => void
   openLanguagePicker?: () => void
   openSavedQueriesModal?: () => void
+  openLiveTemplatesModal?: () => void
   onThemeToggled?: (isLight: boolean) => void
 }
 
@@ -866,6 +867,16 @@ export function openStudioCommandPalette(ctx: StudioCommandPaletteContext): void
           },
         ]
       : []),
+    ...(ctx.openLiveTemplatesModal
+      ? [
+          {
+            label: t('studio.cmd.liveTemplates'),
+            category: commandCategory,
+            searchText: 'Live Templates SQL Snippets Abbreviations live templates snippets abbreviations tab expand',
+            run: () => ctx.openLiveTemplatesModal?.(),
+          },
+        ]
+      : []),
     {
       label: t('studio.cmd.refreshSchema'),
       category: commandCategory,
@@ -1071,6 +1082,7 @@ export function openStudioShortcutsModal(ctx: StudioModalMountContext): void {
         ['Ctrl+F / Ctrl+H', t('studio.shortcuts.sqlFind')],
         ['Ctrl+Shift+[ / ]', t('studio.shortcuts.sqlFold')],
         ['Shift+Alt+F', t('studio.shortcuts.sqlFormat')],
+        ['Tab / Shift+Tab', t('studio.shortcuts.sqlLiveTemplate')],
         ['Tab / Ctrl+Right', t('studio.shortcuts.sqlAcceptAi')],
         ['Ctrl+Alt+Right / Cmd+Alt+Right', t('studio.shortcuts.sqlAcceptLine')],
         ['Alt+\\', t('studio.shortcuts.sqlEditAi')],

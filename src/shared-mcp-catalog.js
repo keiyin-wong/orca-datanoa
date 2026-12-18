@@ -337,3 +337,39 @@ export function getEligibleClientProfiles(items, searchQuery) {
   const source = searchQuery ? filterMcpProfiles(items, searchQuery) : items
   return source.filter((p) => isProfileEligibleForClient(p))
 }
+
+export const MCP_TOKEN_PLACEHOLDER_LITERAL = '"Bearer <YOUR_MCP_TOKEN>"'
+
+/**
+ * Split formatted mcpServers JSON around the Bearer placeholder literal so UIs can swap it
+ * inline with a "Create client" action button when no MCP client exists yet.
+ */
+export function splitMcpConfigJsonAtTokenPlaceholder(json) {
+  const source = typeof json === 'string' ? json : ''
+  const idx = source.indexOf(MCP_TOKEN_PLACEHOLDER_LITERAL)
+  if (idx === -1) return null
+  return {
+    before: source.slice(0, idx),
+    after: source.slice(idx + MCP_TOKEN_PLACEHOLDER_LITERAL.length),
+  }
+}
+
+/**
+ * Evaluate whether a draft connection form configuration is eligible for Local MCP.
+ */
+export function getMcpDraftEligibility(draft) {
+  const driver = String(draft?.driver || '').trim().toLowerCase()
+  if (!isMcpSupportedEngineId(driver)) {
+    return { eligible: false, reasonKey: 'panel.mcp.unsupportedEngineHint' }
+  }
+  if (typeof draft?.workspaceScope === 'string' && draft.workspaceScope.trim().length > 0) {
+    return { eligible: false, reasonKey: 'panel.mcp.unsupportedWorkspaceHint' }
+  }
+  if (draft?.sshEnabled === true) {
+    return { eligible: false, reasonKey: 'panel.mcp.unsupportedSshHint' }
+  }
+  if (typeof draft?.options === 'string' && draft.options.trim().length > 0) {
+    return { eligible: false, reasonKey: 'panel.mcp.unsupportedOptionsHint' }
+  }
+  return { eligible: true, reasonKey: '' }
+}

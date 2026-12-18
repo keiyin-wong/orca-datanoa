@@ -37,6 +37,7 @@ export interface StudioDomRefs {
   cancelQueryBtn: HTMLButtonElement
   historyBtn: HTMLButtonElement
   savedQueriesBtn: HTMLButtonElement
+  liveTemplatesBtn: HTMLButtonElement
   findSqlBtn: HTMLButtonElement
   aiBtn: HTMLButtonElement
   refreshBtn: HTMLButtonElement
@@ -280,6 +281,10 @@ export function createStudioDomTree(
   savedQueriesBtn.type = 'button'
   savedQueriesBtn.className = 'datanoa-btn'
 
+  const liveTemplatesBtn = document.createElement('button')
+  liveTemplatesBtn.type = 'button'
+  liveTemplatesBtn.className = 'datanoa-btn'
+
   const refreshBtn = document.createElement('button')
   refreshBtn.type = 'button'
   refreshBtn.className = 'datanoa-btn'
@@ -293,6 +298,7 @@ export function createStudioDomTree(
   sqlToolbarEl.appendChild(cancelQueryBtn)
   sqlToolbarEl.appendChild(historyBtn)
   sqlToolbarEl.appendChild(savedQueriesBtn)
+  sqlToolbarEl.appendChild(liveTemplatesBtn)
   mountTransactionToolbar(sqlToolbarEl)
 
   const findSqlBtn = document.createElement('button')
@@ -1131,6 +1137,8 @@ export function createStudioDomTree(
     historyBtn.textContent = t('studio.toolbar.history')
     savedQueriesBtn.textContent = t('studio.toolbar.saved')
     savedQueriesBtn.title = t('studio.toolbar.savedTitle')
+    liveTemplatesBtn.textContent = t('studio.toolbar.templates')
+    liveTemplatesBtn.title = t('studio.toolbar.templatesTitle')
     setLocalizedButtonLabel(refreshBtn, t('common.refresh'))
     findSqlBtn.textContent = t('studio.toolbar.find')
     findSqlBtn.title = t('studio.toolbar.findTitle')
@@ -1317,6 +1325,7 @@ export function createStudioDomTree(
     cancelQueryBtn,
     historyBtn,
     savedQueriesBtn,
+    liveTemplatesBtn,
     findSqlBtn,
     aiBtn,
     refreshBtn,

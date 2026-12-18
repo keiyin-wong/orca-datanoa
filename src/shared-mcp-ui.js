@@ -10,6 +10,7 @@ import {
   groupMcpProfilesByFolder,
   buildMcpClientConfigJson,
   resolveMcpUnsupportedHintKey,
+  splitMcpConfigJsonAtTokenPlaceholder,
   tokenizeMcpHighlightSegments,
   normalizeStatusKind,
   parseValidPort,
@@ -207,6 +208,43 @@ const SHARED_MCP_CSS = `
   border-color: color-mix(in srgb, var(--danger, #f87171) 45%, var(--border, rgba(255, 255, 255, 0.14)));
   background: color-mix(in srgb, var(--danger, #f87171) 10%, var(--bg, #000000));
   color: var(--danger, #f87171);
+}
+
+.datanoa-mcp-notice.is-warn {
+  border-color: color-mix(in srgb, var(--warn, #fbbf24) 45%, var(--border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--warn, #fbbf24) 10%, var(--bg, #000000));
+  color: var(--warn, #fbbf24);
+}
+
+.datanoa-mcp-inline-create-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  vertical-align: middle;
+  font-family: var(--ui-font, var(--sans, system-ui, -apple-system, sans-serif));
+  font-size: 10.5px;
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--warn, #fbbf24) 52%, var(--border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--warn, #fbbf24) 12%, var(--bg, #000000));
+  color: var(--warn, #fbbf24);
+}
+
+.datanoa-mcp-inline-create-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--warn, #fbbf24) 72%, var(--border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--warn, #fbbf24) 20%, var(--bg, #000000));
+  color: var(--warn, #fbbf24);
+}
+
+.datanoa-mcp-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.datanoa-mcp-subcard.is-editing {
+  border-color: var(--border-strong, var(--border-hi, rgba(255, 255, 255, 0.24)));
 }
 
 .datanoa-mcp-tabs {
@@ -1808,6 +1846,7 @@ export async function openSharedMcpSettingsModal(options) {
   let toolsSearchQuery = ''
   let toolsCategory = 'all'
   let pendingRevokeClientId = null
+  let editingClientId = null
   const selectedClientProfileIds = new Set()
   const collapsedPolicyFolders = new Set()
   const collapsedClientFolders = new Set()
@@ -2294,14 +2333,24 @@ export async function openSharedMcpSettingsModal(options) {
     clientProfilesHintEl
   )
 
+  const editClientHintEl = document.createElement('p')
+  editClientHintEl.className = 'datanoa-mcp-hint'
+  editClientHintEl.setAttribute('data-mcp-editing-hint', '1')
+  editClientHintEl.hidden = true
+
   const createActions = document.createElement('div')
   createActions.className = 'datanoa-mcp-create-actions'
+  const cancelEditClientBtn = document.createElement('button')
+  cancelEditClientBtn.type = 'button'
+  cancelEditClientBtn.className = 'datanoa-mcp-btn is-ghost'
+  cancelEditClientBtn.setAttribute('data-mcp-action', 'cancel-edit-client')
+  cancelEditClientBtn.hidden = true
   const createClientBtn = document.createElement('button')
   createClientBtn.type = 'button'
   createClientBtn.className = 'datanoa-mcp-btn is-primary'
   createClientBtn.setAttribute('data-mcp-action', 'create-client')
-  createActions.appendChild(createClientBtn)
-  createClientCard.append(createClientTitleEl, clientNameField, clientProfilesField, createActions)
+  createActions.append(cancelEditClientBtn, createClientBtn)
+  createClientCard.append(createClientTitleEl, editClientHintEl, clientNameField, clientProfilesField, createActions)
 
   const clientsCard = document.createElement('section')
   clientsCard.className = 'datanoa-mcp-card'
@@ -2399,6 +2448,69 @@ export async function openSharedMcpSettingsModal(options) {
     copyResetTimers.set(btn, { timerId, origKey })
   }
 
+  function hasAnyClients() {
+    return Array.isArray(snapshot?.clients) && snapshot.clients.length > 0
+  }
+
+  function needsClientForConfig() {
+    return snapshot !== null && !hasAnyClients() && !revealedToken
+  }
+
+  function jumpToClientsTab() {
+    setActiveTab('clients')
+    clientLabelInput.focus?.()
+  }
+
+  function syncClientFormMode() {
+    const isEditing = editingClientId !== null
+    createClientCard.classList.toggle('is-editing', isEditing)
+    createClientTitleEl.textContent = isEditing
+      ? t('panel.mcp.editingClientTitle')
+      : t('panel.mcp.createClientSubTitle')
+    editClientHintEl.hidden = !isEditing
+    cancelEditClientBtn.hidden = !isEditing
+    createClientBtn.textContent = isEditing
+      ? t('panel.mcp.saveClientChangesBtn')
+      : t('panel.mcp.createClientBtn')
+  }
+
+  function exitEditClientMode(clearFields = true) {
+    const wasEditing = editingClientId !== null
+    editingClientId = null
+    if (clearFields) {
+      clientLabelInput.value = ''
+      selectedClientProfileIds.clear()
+      clientProfilesSearchQuery = ''
+      clientProfilesSearchInput.value = ''
+    }
+    syncClientFormMode()
+    if (wasEditing && snapshot) {
+      renderClientChecklist(getNormalizedProfiles(snapshot.profiles))
+      renderClients(snapshot.clients, snapshot.profiles)
+    }
+  }
+
+  function startEditClient(client) {
+    if (!client?.id || busy || disposed) return
+    pendingRevokeClientId = null
+    editingClientId = String(client.id)
+    clientLabelInput.value = String(client.label || '')
+    selectedClientProfileIds.clear()
+    for (const pid of Array.isArray(client.profileIds) ? client.profileIds : []) {
+      if (pid) selectedClientProfileIds.add(String(pid))
+    }
+    const items = getNormalizedProfiles(snapshot?.profiles)
+    pruneIneligibleSelected(items)
+    syncClientFormMode()
+    renderClientChecklist(items)
+    renderClients(snapshot?.clients, snapshot?.profiles)
+    setNotice('')
+    if (typeof createClientCard.scrollIntoView === 'function') {
+      createClientCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    }
+    clientLabelInput.focus?.()
+  }
+
   function setNotice(message, tone = 'info') {
     if (!message) {
       noticeEl.textContent = ''
@@ -2411,9 +2523,11 @@ export async function openSharedMcpSettingsModal(options) {
     noticeEl.className =
       tone === 'danger'
         ? 'datanoa-mcp-notice is-danger'
-        : isSuccess
-          ? 'datanoa-mcp-notice is-success'
-          : 'datanoa-mcp-notice'
+        : tone === 'warn'
+          ? 'datanoa-mcp-notice is-warn'
+          : isSuccess
+            ? 'datanoa-mcp-notice is-success'
+            : 'datanoa-mcp-notice'
     noticeEl.setAttribute('role', tone === 'danger' ? 'alert' : 'status')
     noticeEl.hidden = false
   }
@@ -2475,7 +2589,36 @@ export async function openSharedMcpSettingsModal(options) {
   }
 
   function updateConfigSnippet() {
-    configSnippetEl.textContent = buildMcpClientConfigJson(resolveSnippetEndpoint(), revealedToken)
+    const json = buildMcpClientConfigJson(resolveSnippetEndpoint(), revealedToken)
+    const needsClient = needsClientForConfig()
+    copyConfigBtn.disabled = needsClient
+    if (needsClient) {
+      copyConfigBtn.title = t('panel.mcp.noClientSetupWarn')
+      copyConfigBtn.setAttribute('aria-disabled', 'true')
+    } else {
+      copyConfigBtn.removeAttribute('title')
+      copyConfigBtn.removeAttribute('aria-disabled')
+    }
+
+    const parts = needsClient ? splitMcpConfigJsonAtTokenPlaceholder(json) : null
+    if (needsClient && parts) {
+      configSnippetEl.dataset.mcpNeedsClient = '1'
+      const createBtn = document.createElement('button')
+      createBtn.type = 'button'
+      createBtn.className = 'datanoa-mcp-btn datanoa-mcp-inline-create-btn'
+      createBtn.setAttribute('data-mcp-action', 'goto-clients')
+      createBtn.title = t('panel.mcp.noClientSetupWarn')
+      createBtn.textContent = t('panel.mcp.goToClientsBtn')
+      createBtn.addEventListener('click', jumpToClientsTab)
+      configSnippetEl.replaceChildren(
+        document.createTextNode(parts.before),
+        createBtn,
+        document.createTextNode(parts.after)
+      )
+      return
+    }
+    delete configSnippetEl.dataset.mcpNeedsClient
+    configSnippetEl.textContent = json
   }
 
   function setGuideExpanded(expanded) {
@@ -2519,6 +2662,7 @@ export async function openSharedMcpSettingsModal(options) {
     portInput.disabled = busy
     saveBtn.disabled = busy
     createClientBtn.disabled = busy
+    cancelEditClientBtn.disabled = busy
     for (const sel of profilesListEl.querySelectorAll('.datanoa-mcp-access-select')) {
       sel.disabled = busy || sel.dataset.unsupported === 'true'
     }
@@ -2527,7 +2671,7 @@ export async function openSharedMcpSettingsModal(options) {
     }
     updateClientSelectedPill()
     for (const btn of clientsListEl.querySelectorAll(
-      '[data-mcp-revoke], [data-mcp-revoke-cancel], [data-mcp-revoke-confirm]'
+      '[data-mcp-edit], [data-mcp-revoke], [data-mcp-revoke-cancel], [data-mcp-revoke-confirm]'
     )) {
       btn.disabled = busy
     }
@@ -3075,18 +3219,42 @@ export async function openSharedMcpSettingsModal(options) {
 
     const info = document.createElement('div')
     info.className = 'datanoa-mcp-row-info'
+    const cTitleLine = document.createElement('div')
+    cTitleLine.className = 'datanoa-mcp-row-title-line'
     const cTitle = document.createElement('span')
     cTitle.className = 'datanoa-mcp-row-title'
     cTitle.textContent = label
+    cTitleLine.appendChild(cTitle)
+    if (editingClientId === id) {
+      const editingTag = document.createElement('span')
+      editingTag.className = 'datanoa-mcp-tag'
+      editingTag.dataset.tone = 'ro'
+      editingTag.textContent = t('panel.mcp.editingBadge')
+      cTitleLine.appendChild(editingTag)
+    }
     const cSub = document.createElement('span')
     cSub.className = 'datanoa-mcp-row-sub'
     cSub.textContent =
       profileNames.length > 0
         ? t('panel.mcp.clientProfilesSummary', { profiles: profileNames.join(', ') })
         : t('panel.mcp.clientNoProfiles')
-    info.append(cTitle, cSub)
+    info.append(cTitleLine, cSub)
 
     if (pendingRevokeClientId !== id) {
+      const actionsWrap = document.createElement('div')
+      actionsWrap.className = 'datanoa-mcp-row-actions'
+
+      const editBtn = document.createElement('button')
+      editBtn.type = 'button'
+      editBtn.className = 'datanoa-mcp-btn is-ghost'
+      editBtn.setAttribute('data-mcp-edit', id)
+      editBtn.setAttribute('aria-label', t('panel.mcp.updateClientAria', { label }))
+      editBtn.textContent = t('panel.mcp.updateBtn')
+      editBtn.disabled = busy
+      editBtn.addEventListener('click', () => {
+        startEditClient(client)
+      })
+
       const revokeBtn = document.createElement('button')
       revokeBtn.type = 'button'
       revokeBtn.className = 'datanoa-mcp-btn is-danger'
@@ -3100,7 +3268,8 @@ export async function openSharedMcpSettingsModal(options) {
         renderClients(snapshot?.clients, snapshot?.profiles)
         findClientActionButton('data-mcp-revoke-cancel', id)?.focus?.()
       })
-      row.append(info, revokeBtn)
+      actionsWrap.append(editBtn, revokeBtn)
+      row.append(info, actionsWrap)
       return row
     }
 
@@ -3156,6 +3325,10 @@ export async function openSharedMcpSettingsModal(options) {
 
     if (items.length === 0) {
       pendingRevokeClientId = null
+      if (editingClientId !== null) {
+        editingClientId = null
+        syncClientFormMode()
+      }
       const empty = document.createElement('div')
       empty.className = 'datanoa-mcp-empty'
       empty.textContent = t('panel.mcp.noClients')
@@ -3168,6 +3341,13 @@ export async function openSharedMcpSettingsModal(options) {
       !items.some((client) => String(client.id) === pendingRevokeClientId)
     ) {
       pendingRevokeClientId = null
+    }
+    if (
+      editingClientId !== null &&
+      !items.some((client) => String(client.id) === editingClientId)
+    ) {
+      editingClientId = null
+      syncClientFormMode()
     }
 
     const profileNameById = new Map()
@@ -3270,6 +3450,7 @@ export async function openSharedMcpSettingsModal(options) {
     if (!copyResetTimers.has(copyConfigBtn)) {
       copyConfigBtn.textContent = t('panel.mcp.copyJsonBtn')
     }
+    updateConfigSnippet()
     guideRule1.textContent = t('panel.mcp.guideToolsRule')
     guideRule2.textContent = t('panel.mcp.guideApprovalRule')
     guideRule3.textContent = t('panel.mcp.guideEligibilityRule')
@@ -3306,14 +3487,15 @@ export async function openSharedMcpSettingsModal(options) {
     tokenWarnEl.textContent = t('panel.mcp.tokenOnceWarn')
     tokenValueEl.setAttribute('aria-label', t('panel.mcp.tokenValueAria'))
 
-    createClientTitleEl.textContent = t('panel.mcp.createClientSubTitle')
+    editClientHintEl.textContent = t('panel.mcp.editingClientHint')
+    cancelEditClientBtn.textContent = t('common.cancel')
     clientNameLabelEl.textContent = t('panel.mcp.clientLabelField')
     clientLabelInput.placeholder = t('panel.mcp.clientLabelPlaceholder')
     allowedProfilesLabelEl.textContent = t('panel.mcp.allowedProfilesLabel')
     clientProfilesSearchInput.placeholder = t('panel.mcp.searchClientProfilesPlaceholder')
     clientProfilesSearchInput.setAttribute('aria-label', t('panel.mcp.searchClientProfilesAria'))
     clientProfilesHintEl.textContent = t('panel.mcp.clientEligibleHint')
-    createClientBtn.textContent = t('panel.mcp.createClientBtn')
+    syncClientFormMode()
     clientsTitleEl.textContent = t('panel.mcp.clientsTitle')
 
     toolsTitleEl.textContent = t('panel.mcp.tabTools')
@@ -3456,25 +3638,45 @@ export async function openSharedMcpSettingsModal(options) {
         renderClients(snapshot.clients, snapshot.profiles)
       }
     }
+    const targetEditId = editingClientId
     setNotice('')
-    clearTokenReveal()
+    if (!targetEditId) {
+      clearTokenReveal()
+    }
     setBusy(true)
     try {
-      const res = await rpc('mcp.client.create', { label, profileIds })
-      if (disposed) return
-      clientLabelInput.value = ''
-      selectedClientProfileIds.clear()
-      clientProfilesSearchQuery = ''
-      clientProfilesSearchInput.value = ''
-      updateClientSelectedPill()
-      if (isDocumentVisible() && res && typeof res.token === 'string' && res.token.length > 0) {
-        showTokenReveal(res.token)
+      if (targetEditId) {
+        await rpc('mcp.client.update', { clientId: targetEditId, label, profileIds })
+        if (disposed) return
+        editingClientId = null
+        clientLabelInput.value = ''
+        selectedClientProfileIds.clear()
+        clientProfilesSearchQuery = ''
+        clientProfilesSearchInput.value = ''
+        syncClientFormMode()
+        updateClientSelectedPill()
+        setNotice(t('panel.mcp.clientUpdated'), 'success')
+        await refreshSettings()
+      } else {
+        const res = await rpc('mcp.client.create', { label, profileIds })
+        if (disposed) return
+        clientLabelInput.value = ''
+        selectedClientProfileIds.clear()
+        clientProfilesSearchQuery = ''
+        clientProfilesSearchInput.value = ''
+        updateClientSelectedPill()
+        if (isDocumentVisible() && res && typeof res.token === 'string' && res.token.length > 0) {
+          showTokenReveal(res.token)
+        }
+        setNotice(t('panel.mcp.clientCreated'), 'success')
+        await refreshSettings()
       }
-      setNotice(t('panel.mcp.clientCreated'), 'success')
-      await refreshSettings()
     } catch {
       if (disposed) return
-      setNotice(t('panel.mcp.clientCreateFailed'), 'danger')
+      setNotice(
+        targetEditId ? t('panel.mcp.clientUpdateFailed') : t('panel.mcp.clientCreateFailed'),
+        'danger'
+      )
       setBusy(false)
     }
   }
@@ -3488,6 +3690,9 @@ export async function openSharedMcpSettingsModal(options) {
       await rpc('mcp.client.revoke', { clientId })
       if (disposed) return
       pendingRevokeClientId = null
+      if (editingClientId === String(clientId)) {
+        exitEditClientMode(true)
+      }
       setNotice(t('panel.mcp.clientRevoked'), 'success')
       await refreshSettings()
       if (!disposed && wasConfirmFocused) {
@@ -3522,6 +3727,7 @@ export async function openSharedMcpSettingsModal(options) {
     if (disposed) return
     disposed = true
     pendingRevokeClientId = null
+    editingClientId = null
     loadSeq += 1
     modalAbort?.abort()
     clearCopyTimers()
@@ -3586,8 +3792,14 @@ export async function openSharedMcpSettingsModal(options) {
     }
   })
   copyConfigBtn.addEventListener('click', () => {
+    if (needsClientForConfig()) return
     const snippet = configSnippetEl.textContent || ''
     void performCopy(snippet, copyConfigBtn, 'panel.mcp.copyJsonBtn', 'panel.mcp.configCopied')
+  })
+  cancelEditClientBtn.addEventListener('click', () => {
+    if (busy || disposed) return
+    exitEditClientMode(true)
+    setNotice('')
   })
   portInput.addEventListener('input', updateConfigSnippet)
   portInput.addEventListener('change', updateConfigSnippet)

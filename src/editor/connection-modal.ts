@@ -11,6 +11,8 @@ import type {
   DiscoveredDockerComposeConnection,
   DriverInspectResult,
   DriverRegistryItem,
+  McpClientSummary,
+  McpSettingsSnapshot,
   SshHostKeyDecision,
   SshJumpHopSecret,
   SshJumpHostProfile,
@@ -49,6 +51,7 @@ import { openStudioFilePickerModal } from './file-picker-modal.js'
 import { DEFAULT_RPC_TIMEOUT_MS } from '../shared-constants.js'
 import { isReservedFolderName, normalizeConnectionFolderKey } from '../shared-connection-order.js'
 import { getDriverCapabilityNotice } from '../shared-driver-capabilities.js'
+import { getMcpDraftEligibility } from '../shared-mcp-catalog.js'
 import {
   isCloudDatabaseHost,
   maskConnectionUriSecret as sharedMaskConnectionUriSecret,
@@ -1591,7 +1594,10 @@ export function openStudioConnectionModal(
     orgSafetySection.sync(parts.length > 0 ? parts.join(' · ') : null)
   }
   folderGroupInp.addEventListener('input', syncOrgSafetyUi)
-  workspaceScopeSel.addEventListener('change', syncOrgSafetyUi)
+  workspaceScopeSel.addEventListener('change', () => {
+    syncOrgSafetyUi()
+    syncMcpAccessUi()
+  })
   roCheck.input.addEventListener('change', syncOrgSafetyUi)
   aiPolicySel.addEventListener('change', syncOrgSafetyUi)
   envPillBtns.forEach((btn) => btn.addEventListener('click', syncOrgSafetyUi))
@@ -1866,6 +1872,94 @@ export function openStudioConnectionModal(
   sshSection.bodyEl.appendChild(sshGrid)
   body.appendChild(sshSection.root)
 
+  // ---- Local MCP Access (New connection only, shown when existing MCP clients exist) ----
+  const mcpAccessSection = createCollapsible(t('panel.mcp.connMcpTitle'))
+  mcpAccessSection.root.hidden = true
+  mcpAccessSection.root.dataset.connMcpAccess = 'true'
+  const mcpCaptionEl = document.createElement('div')
+  mcpCaptionEl.className = 'datanoa-conn-hint'
+  mcpCaptionEl.textContent = t('panel.mcp.connMcpCaption')
+  const mcpIneligibleEl = document.createElement('div')
+  mcpIneligibleEl.className = 'datanoa-conn-hint'
+  mcpIneligibleEl.dataset.connMcpIneligible = 'true'
+  mcpIneligibleEl.hidden = true
+  const mcpClientsListEl = document.createElement('div')
+  mcpClientsListEl.className = 'datanoa-conn-fields'
+  mcpClientsListEl.dataset.connMcpClients = 'true'
+  mcpAccessSection.bodyEl.append(mcpCaptionEl, mcpIneligibleEl, mcpClientsListEl)
+  if (!isEdit) {
+    body.appendChild(mcpAccessSection.root)
+  }
+
+  let mcpClients: McpClientSummary[] = []
+  const selectedMcpClientIds = new Set<string>()
+
+  const getCurrentMcpDraftEligibility = () =>
+    getMcpDraftEligibility({
+      driver,
+      workspaceScope: workspaceScopeSel.value || '',
+      sshEnabled: sshCheck.input.checked,
+      options: isStudioOptionsDriver(driver) ? optionsInp.value : '',
+    })
+
+  const syncMcpAccessUi = (): void => {
+    if (isEdit || mcpClients.length === 0) {
+      mcpAccessSection.root.hidden = true
+      return
+    }
+    mcpAccessSection.root.hidden = false
+    const eligibility = getCurrentMcpDraftEligibility()
+    if (!eligibility.eligible) {
+      mcpIneligibleEl.textContent = t('panel.mcp.connMcpIneligibleHint', {
+        reason: t(eligibility.reasonKey),
+      })
+      mcpIneligibleEl.hidden = false
+    } else {
+      mcpIneligibleEl.textContent = ''
+      mcpIneligibleEl.hidden = true
+    }
+    mcpClientsListEl.replaceChildren()
+    for (const client of mcpClients) {
+      const check = createCheck(
+        `${client.label} (${Array.isArray(client.profileIds) ? client.profileIds.length : 0})`
+      )
+      check.wrap.className = 'datanoa-conn-check is-full'
+      check.input.dataset.mcpClientId = client.id
+      check.input.checked = eligibility.eligible && selectedMcpClientIds.has(client.id)
+      check.input.disabled = isBusy || !eligibility.eligible
+      check.input.addEventListener('change', () => {
+        if (check.input.checked) selectedMcpClientIds.add(client.id)
+        else selectedMcpClientIds.delete(client.id)
+        mcpAccessSection.sync(
+          selectedMcpClientIds.size > 0
+            ? t('panel.mcp.clientSelectedCount', { count: selectedMcpClientIds.size })
+            : null
+        )
+      })
+      mcpClientsListEl.appendChild(check.wrap)
+    }
+    mcpAccessSection.sync(
+      eligibility.eligible && selectedMcpClientIds.size > 0
+        ? t('panel.mcp.clientSelectedCount', { count: selectedMcpClientIds.size })
+        : null
+    )
+  }
+  optionsInp.addEventListener('input', syncMcpAccessUi)
+
+  const hydrateMcpClients = (): void => {
+    if (isEdit) return
+    void ctx
+      .requestPlugin<McpSettingsSnapshot>('mcp.settings.get', {})
+      .then((snap) => {
+        if (!isModalOpen()) return
+        mcpClients = Array.isArray(snap?.clients)
+          ? snap.clients.filter((c): c is McpClientSummary => Boolean(c?.id))
+          : []
+        syncMcpAccessUi()
+      })
+      .catch(() => {})
+  }
+
   const syncTlsUi = (): void => {
     const mode = sslModeSel.value
     const customMode = mode !== 'auto' && mode !== 'disable'
@@ -2017,7 +2111,10 @@ export function openStudioConnectionModal(
   for (const inp of [sshHostInp, sshPortInp, sshUserInp, sshKeyPathInp]) {
     inp.addEventListener('input', invalidateSshStoredSecrets)
   }
-  sshCheck.input.addEventListener('change', syncSshUi)
+  sshCheck.input.addEventListener('change', () => {
+    syncSshUi()
+    syncMcpAccessUi()
+  })
   sshAuthSel.addEventListener('change', () => {
     invalidateSshStoredSecrets()
     syncStudioSelectTooltip(sshAuthSel, t('studio.connModal.fieldSshAuthMethod'))
@@ -2781,6 +2878,7 @@ export function openStudioConnectionModal(
     }
     syncEngineCapNote()
     syncByodBanner()
+    syncMcpAccessUi()
     renderDiscovered()
   }
 
@@ -2823,6 +2921,9 @@ export function openStudioConnectionModal(
     syncStudioSelectTooltip(redisDbSel, t('studio.connModal.fieldRedisDbIndex'))
     chUrlInp.value = ''
     optionsInp.value = ''
+    selectedMcpClientIds.clear()
+    mcpAccessSection.setExpanded(false)
+    syncMcpAccessUi()
     discoveredSearch = ''
     discoverySearchInp.value = ''
     lastScannedFolder = ''
@@ -3285,6 +3386,9 @@ export function openStudioConnectionModal(
       databaseInp.value = ''
       chUrlInp.value = ''
       optionsInp.value = ''
+    selectedMcpClientIds.clear()
+    mcpAccessSection.setExpanded(false)
+    syncMcpAccessUi()
       redisDbSel.value = '0'
       syncStudioSelectTooltip(redisDbSel, t('studio.connModal.fieldRedisDatabaseIndex'))
       passwordInp.value = ''
@@ -3895,6 +3999,8 @@ export function openStudioConnectionModal(
     })
     let savedId = ''
     let savedWorkspaceScope = ''
+    let savedProfileForMcp: ConnectionProfileInput | null = null
+    const mcpClientIdsToGrant = !isEdit ? Array.from(selectedMcpClientIds) : []
     const prevWorkspaceScope = (editProfile?.workspaceScope || '').trim()
     try {
       if (!(await ensureUriParsed()) || !isModalOpen()) return
@@ -3952,6 +4058,7 @@ export function openStudioConnectionModal(
         return
       }
       savedId = res.id || targetId
+      savedProfileForMcp = sub.profile
     } catch (err: unknown) {
       if (!isModalOpen()) return
       showNotice(
@@ -3968,9 +4075,31 @@ export function openStudioConnectionModal(
       }
     }
     if (!savedId) return
+    let mcpStatusOverride = ''
+    if (
+      !isEdit &&
+      mcpClientIdsToGrant.length > 0 &&
+      savedProfileForMcp &&
+      getMcpDraftEligibility(savedProfileForMcp).eligible
+    ) {
+      const results = await Promise.allSettled(
+        mcpClientIdsToGrant.map((clientId) =>
+          ctx.requestPlugin<{ ok: boolean }>('mcp.client.update', {
+            clientId,
+            addProfileIds: [savedId],
+          })
+        )
+      )
+      const failedCount = results.filter((r) => r.status === 'rejected').length
+      mcpStatusOverride =
+        failedCount === 0
+          ? t('panel.mcp.connMcpAddedNotice', { count: mcpClientIdsToGrant.length })
+          : t('panel.mcp.connMcpAddPartialWarn')
+    }
     if (isModalOpen()) closeModalClean()
     ctx.updateStatus(
-      t('studio.connModal.connectedStatus', { target: nameInp.value.trim() || savedId })
+      mcpStatusOverride ||
+        t('studio.connModal.connectedStatus', { target: nameInp.value.trim() || savedId })
     )
     await ctx.activateSavedConnection(savedId)
     if (savedWorkspaceScope && (!isEdit || savedWorkspaceScope !== prevWorkspaceScope)) {
@@ -4242,6 +4371,7 @@ export function openStudioConnectionModal(
   void refreshByodRegistry()
   hydrateFolderChipsFromConnections()
   hydrateWorkspaceScopes()
+  hydrateMcpClients()
   const usesStoredToken = driver === 'libsql' || driver === 'd1'
   if (editProfile && (usesStoredToken ? hadAuthToken : hadPassword)) {
     void ctx.requestPlugin<{ status: 'present' | 'missing' | 'unavailable' | 'not_required' }>(

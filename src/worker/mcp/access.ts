@@ -137,13 +137,21 @@ function readGrant(input: unknown): McpClientGrant | null {
   }
 }
 
+export function normalizeMcpGrantLabel(label: string): string {
+  const normalizedLabel = typeof label === 'string' ? label.trim() : ''
+  if (!isGrantLabel(normalizedLabel)) {
+    throw new McpAccessError('invalid_grants')
+  }
+  return normalizedLabel
+}
+
 export function createMcpGrant(label: string, profileIds: readonly string[]): {
   token: string
   grant: McpClientGrant
 } {
-  const normalizedLabel = typeof label === 'string' ? label.trim() : ''
+  const normalizedLabel = normalizeMcpGrantLabel(label)
   const normalizedProfiles = validProfileIds(profileIds)
-  if (!isGrantLabel(normalizedLabel) || normalizedProfiles === null) {
+  if (normalizedProfiles === null) {
     throw new McpAccessError('invalid_grants')
   }
 

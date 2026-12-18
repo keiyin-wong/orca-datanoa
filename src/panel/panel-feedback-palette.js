@@ -35,6 +35,7 @@ export function createPanelFeedbackAndPaletteController(ctx) {
     formatSqlInEditor,
     openSqlFindReplace,
     openSavedQueriesModal,
+    openLiveTemplatesModal,
     openCreateTableModal,
     refreshConnections,
     copyText,
@@ -249,6 +250,18 @@ export function createPanelFeedbackAndPaletteController(ctx) {
               run: () => {
                 switchTab('sql')
                 openSavedQueriesModal()
+              },
+            },
+          ]
+        : []),
+      ...(typeof openLiveTemplatesModal === 'function'
+        ? [
+            {
+              label: t('panel.palette.cmd.liveTemplates'),
+              kbd: t('panel.sql.templatesBtn'),
+              keywords: `${t('panel.palette.cmd.liveTemplatesKeywords')} live templates sql snippets abbreviations tab expand`, // i18n-ignore: Bilingual English fallback aliases for cross-locale Command Palette matching
+              run: () => {
+                openLiveTemplatesModal()
               },
             },
           ]

@@ -11,6 +11,7 @@ import {
   type ConnectionProfileInput,
   type DatabaseDriverType,
   type ErLayoutStateEntry,
+  type LiveTemplatesStoredState,
   type PersistedLocalDriverConfig,
   type QueryResult,
   type SavedQueryEntry,
@@ -2185,6 +2186,7 @@ export interface HostConfigBackupPayload {
   erLayoutState?: Record<string, ErLayoutStateEntry>
   selectedSchemaByConn?: Record<string, PersistedSchemaSelectionEntry>
   consumedNavTokens?: string[]
+  liveTemplates?: LiveTemplatesStoredState
 }
 
 const inMemoryUiSessionSnapshots = new Map<
@@ -3356,6 +3358,16 @@ function normalizeHostBackupPayload(parsed: unknown): HostConfigBackupPayload | 
       delete payload.erLayoutState
     }
   }
+  if ('liveTemplates' in payload) {
+    // Shape-only gate here; LiveTemplatesStore re-validates every entry before restoring
+    if (
+      !payload.liveTemplates ||
+      typeof payload.liveTemplates !== 'object' ||
+      Array.isArray(payload.liveTemplates)
+    ) {
+      delete payload.liveTemplates
+    }
+  }
   if ('selectedSchemaByConn' in payload) {
     if (
       payload.selectedSchemaByConn &&
@@ -3379,7 +3391,7 @@ function normalizeHostBackupPayload(parsed: unknown): HostConfigBackupPayload | 
   return payload
 }
 
-function fitHostBackupJsonWithinLimit(
+export function fitHostBackupJsonWithinLimit(
   merged: HostConfigBackupPayload,
   maxBytes: number
 ): string | null {
@@ -3433,6 +3445,15 @@ function fitHostBackupJsonWithinLimit(
       return bestSerialized
     }
     delete candidate.savedQueries
+    serialized = JSON.stringify(candidate)
+    if (Buffer.byteLength(serialized, 'utf8') <= maxBytes) {
+      return serialized
+    }
+  }
+
+  // Live templates are user-authored but re-creatable; shed them only after saved queries
+  if ('liveTemplates' in candidate) {
+    delete candidate.liveTemplates
     serialized = JSON.stringify(candidate)
     if (Buffer.byteLength(serialized, 'utf8') <= maxBytes) {
       return serialized

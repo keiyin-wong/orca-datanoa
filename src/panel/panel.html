@@ -506,6 +506,25 @@
           </div>
         </div>
 
+        <!-- Collapsible Secondary Options: Local MCP Access (new connection only, when clients exist) -->
+        <div id="connMcpAccessGroup" class="conn-collapsible" hidden>
+          <button id="connMcpAccessToggle" class="conn-collapsible-head" type="button" aria-expanded="false" aria-controls="connMcpAccessBody">
+            <span class="conn-collapsible-chevron" aria-hidden="true">&#9656;</span>
+            <span class="conn-collapsible-title" data-i18n="panel.mcp.connMcpTitle">Local MCP Access</span>
+            <span id="connMcpAccessSummary" class="conn-collapsible-summary" hidden></span>
+          </button>
+          <div id="connMcpAccessBody" class="conn-collapsible-body" hidden>
+            <p class="mcp-hint" data-i18n="panel.mcp.connMcpCaption">Include this new connection in existing Local MCP clients right away. You can skip this and update clients later in Local MCP settings.</p>
+            <div id="connMcpIneligibleHint" class="conn-cap-note mcp-auto-approve-warn" role="note" data-tone="warn" hidden>
+              <div class="conn-cap-head">
+                <span class="conn-cap-dot" aria-hidden="true"></span>
+                <span id="connMcpIneligibleHintText" class="conn-cap-desc"></span>
+              </div>
+            </div>
+            <div id="connMcpClientsList" class="conn-mcp-clients-list"></div>
+          </div>
+        </div>
+
         <div class="conn-form-actions">
           <button id="testFormBtn" class="btn" type="button" data-i18n="panel.conn.test">Test</button>
           <button id="saveFormBtn" class="btn btn-primary" type="button" data-i18n="panel.form.saveConnect">Save &amp; Connect</button>
@@ -827,6 +846,13 @@
                   <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
                 </svg>
                 <span data-i18n="panel.sql.savedBtn">Saved</span>
+              </button>
+              <button id="liveTemplatesBtn" class="btn btn-ghost btn-sm sql-util-btn" type="button" title="Live Templates (SQL Snippets)" data-i18n-title="panel.sql.templatesTitle">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="16 18 22 12 16 6"></polyline>
+                  <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                <span data-i18n="panel.sql.templatesBtn">Templates</span>
               </button>
             </div>
           </div>
@@ -1228,6 +1254,7 @@
         <kbd>Ctrl+Enter</kbd><span data-i18n="panel.shortcuts.execSql">Execute SQL at Caret / Apply Cell</span>
         <kbd>Ctrl+Shift+Enter</kbd><span data-i18n="panel.shortcuts.runAll">Run All SQL Statements</span>
         <kbd>Shift+Alt+F</kbd><span data-i18n="panel.shortcuts.formatSql">Format SQL Query</span>
+        <kbd>Tab / Shift+Tab</kbd><span data-i18n="panel.shortcuts.liveTemplate">Expand Live Template / Jump Placeholders</span>
         <kbd>Tab / Ctrl+Right</kbd><span data-i18n="panel.shortcuts.acceptInline">Accept AI Inline Completion or Statement Diff / Next Word</span>
         <kbd>Ctrl+Alt+Right / Cmd+Alt+Right</kbd><span data-i18n="panel.shortcuts.acceptLine">Accept Next Line of AI Inline Suggestion</span>
         <kbd>Alt+\</kbd><span data-i18n="panel.shortcuts.editAi">Trigger AI Statement Edit (Fix &amp; Complete)</span>
@@ -1430,8 +1457,9 @@
             <code id="mcpTokenValue" class="mcp-token-value" tabindex="0" role="textbox" aria-readonly="true" aria-label="Generated MCP client token" data-i18n-aria-label="panel.mcp.tokenValueAria"></code>
           </div>
 
-          <div class="conn-quick-card mcp-create-client">
-            <div class="mcp-subcard-title" data-i18n="panel.mcp.createClientSubTitle">New MCP Client</div>
+          <div id="mcpCreateClientCard" class="conn-quick-card mcp-create-client">
+            <div id="mcpCreateClientTitle" class="mcp-subcard-title" data-i18n="panel.mcp.createClientSubTitle">New MCP Client</div>
+            <p id="mcpEditClientHint" class="mcp-hint" data-i18n="panel.mcp.editingClientHint" hidden>Updating allowed connections keeps this client's existing Bearer token active.</p>
             <label class="field">
               <span class="field-label" data-i18n="panel.mcp.clientLabelField">Client Name</span>
               <input id="mcpClientLabelInput" class="input" type="text" maxlength="80" autocomplete="off" placeholder="e.g. Local Coding Agent" data-i18n-placeholder="panel.mcp.clientLabelPlaceholder" />
@@ -1452,6 +1480,7 @@
               <p id="mcpClientProfilesHint" class="mcp-hint" data-i18n="panel.mcp.clientEligibleHint">Only eligible connections set to Read-Only or Read &amp; Write can be selected. Blocked or unsupported connections are disabled.</p>
             </div>
             <div class="mcp-create-actions">
+              <button id="mcpCancelEditClientBtn" class="btn btn-ghost btn-sm" type="button" data-i18n="common.cancel" hidden>Cancel</button>
               <button id="mcpCreateClientBtn" class="btn btn-primary btn-sm" type="button" data-i18n="panel.mcp.createClientBtn">Create Client</button>
             </div>
           </div>

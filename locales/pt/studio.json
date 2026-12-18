@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Ir para a aba ativa",
   "studio.tab.renamedNotice": "Esta conexão foi renomeada para \"{name}\" e aberta em uma nova aba. Você pode fechar esta aba antiga.",
   "studio.tab.deletedNotice": "Esta conexão foi excluída. Você pode fechar esta aba.",
-  "studio.tab.duplicateGuardNotice": "Esta conexão já está aberta na aba \"{name}\" neste espaço de trabalho. Abas duplicadas estão desativadas para evitar conflitos."
+  "studio.tab.duplicateGuardNotice": "Esta conexão já está aberta na aba \"{name}\" neste espaço de trabalho. Abas duplicadas estão desativadas para evitar conflitos.",
+  "studio.cm.completion.liveTemplate": "modelo dinâmico",
+  "studio.toolbar.templates": "Modelos",
+  "studio.toolbar.templatesTitle": "Modelos dinâmicos (snippets SQL)",
+  "studio.cmd.liveTemplates": "Modelos dinâmicos...",
+  "studio.shortcuts.sqlLiveTemplate": "Expandir modelo dinâmico ou alternar entre marcadores"
 }

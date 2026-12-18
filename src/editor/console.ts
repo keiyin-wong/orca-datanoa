@@ -5,6 +5,7 @@ import {
   EditorView,
   EditorState,
   Compartment,
+  Prec,
   keymap,
   sql,
   SQLite,
@@ -12,7 +13,11 @@ import {
   MySQL,
   MariaSQL,
   autocompletion,
+  clearSnippet,
+  closeCompletion,
   completionKeymap,
+  completionStatus,
+  snippetKeymap,
   defaultKeymap,
   history,
   historyKeymap,
@@ -32,6 +37,7 @@ import {
   codeFolding,
   foldKeymap,
   bracketMatching,
+  type CompletionSource,
   type Extension,
   type SQLDialect,
 } from '../../vendor/codemirror.js'
@@ -46,6 +52,7 @@ import {
 import {
   clearGhostEffect,
   createCmInlineAiExtension,
+  ghostStateField,
   notifyAiAvailabilityChanged,
   type CmInlineAiOptions,
 } from '../shared-cm-inline-ai.js'
@@ -56,7 +63,17 @@ import {
   triggerSqlLintEffect,
 } from '../shared-cm-sql-lint.js'
 import { createCmIndentGuidesExtension } from '../shared-cm-indent-guides.js'
-import type { DatabaseDriverType } from '../protocol.js'
+import { BUILTIN_LIVE_TEMPLATES } from '../shared-live-templates.js'
+import {
+  createCmLiveTemplatesExtension,
+  createLiveTemplateCompletionSource,
+  expandLiveTemplateInView,
+  hasActiveLiveTemplateSnippet,
+  tryExpandExactLiveTemplateAtCursor,
+  type LiveTemplateEditorContext,
+  type LiveTemplateTabExpandOptions,
+} from '../shared-cm-live-templates.js'
+import type { DatabaseDriverType, LiveTemplateEntry } from '../protocol.js'
 import { getCodeMirrorPhrases, t, tp } from '../shared-i18n.js'
 import { bindCtrlWheelHorizontalScroll } from '../shared-wheel-scroll.js'
 import {
@@ -64,6 +81,7 @@ import {
   getVimModeSnapshot,
   insertTextAtEditorCursor,
   isModalKeymapActive,
+  isModalNonInsertMode,
   normalizeShortcutSettings,
   type EditorKeymapSettings,
   type VimModeSnapshot,
@@ -93,6 +111,16 @@ export interface SqlConsoleOptions {
   onExecuteAll?: (sql: string) => void
   onFormatSql?: () => void
   onChange?: (doc: string) => void
+  liveTemplates?: readonly LiveTemplateEntry[]
+  liveTemplatesEnabled?: boolean
+  liveTemplatesExpandOnTab?: boolean
+  getActiveSchema?: () => string | undefined
+  getActiveTable?: () => string | undefined
+}
+
+export interface LiveTemplateSettingsPatch {
+  enabled?: boolean
+  expandOnTab?: boolean
 }
 
 export interface ExecutableStateLike {
@@ -1046,7 +1074,8 @@ function resolveCompletionFacetData(dialect: SqlDialectType) {
 export function buildCompletionExtension(
   dialect: SqlDialectType,
   schema: Record<string, string[]>,
-  defaultTable?: string
+  defaultTable?: string,
+  extraSources: readonly CompletionSource[] = []
 ): Extension {
   const smartSource = (context: {
     state: { doc: { toString: () => string } }
@@ -1072,7 +1101,8 @@ export function buildCompletionExtension(
 
   return [
     autocompletion({
-      override: [smartSource],
+      // MENTOR: extra sources (live templates) run beside smartSource so its null contracts stay untouched
+      override: [smartSource, ...extraSources],
       activateOnTyping: true,
       maxRenderedOptions: 40,
     }),
@@ -1198,6 +1228,80 @@ function buildEditorThemeExtension(isDark: boolean): Extension {
         fontStyle: 'normal',
         fontSize: '12px',
       },
+      '.cm-completionIcon-snippet': {
+        width: 'auto',
+        opacity: '1',
+        paddingRight: '8px',
+      },
+      '.cm-completionIcon-snippet:after': {
+        content: "'<>'",
+        display: 'inline-block',
+        padding: '0 4px',
+        border: '1px solid var(--border-strong, #2a2a2a)',
+        borderRadius: '3px',
+        fontFamily: 'var(--mono-font, monospace)',
+        fontSize: '10px',
+        fontWeight: '500',
+        lineHeight: '14px',
+        color: 'var(--muted, #a3a3a3)',
+      },
+      '.cm-snippetField': {
+        borderRadius: '3px',
+        backgroundColor: 'color-mix(in srgb, var(--accent-ring, var(--primary, #e6e6e6)) 14%, transparent)',
+        outline: '1px solid color-mix(in srgb, var(--accent-ring, var(--primary, #e6e6e6)) 38%, transparent)',
+      },
+      '.cm-snippetFieldPosition': {
+        borderLeft: '1.5px solid var(--accent-ring, var(--primary, #e6e6e6))',
+      },
+      '.cm-tooltip.cm-completionInfo': {
+        padding: '0',
+      },
+      '.cm-lt-info-card': {
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '8px',
+        padding: '8px 12px',
+        maxWidth: '420px',
+        borderRadius: 'var(--radius, 6px)',
+        backgroundColor: 'var(--popover, var(--orca-popover, transparent))',
+        color: 'var(--text, #e6e6e6)',
+      },
+      '.cm-lt-info-head': {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        paddingBottom: '8px',
+        borderBottom: '1px solid var(--border, #1f1f1f)',
+        fontSize: '12px',
+        fontVariantNumeric: 'tabular-nums',
+      },
+      '.cm-lt-info-abbr': {
+        padding: '0 4px',
+        border: '1px solid var(--border-strong, #2a2a2a)',
+        borderRadius: '4px',
+        fontFamily: 'var(--mono-font, monospace)',
+        fontWeight: '500',
+        color: 'var(--text, #e6e6e6)',
+      },
+      '.cm-lt-info-desc': {
+        color: 'var(--muted, #a3a3a3)',
+      },
+      '.cm-lt-info-scope': {
+        fontFamily: 'var(--mono-font, monospace)',
+        fontSize: '11px',
+        letterSpacing: '0',
+        color: 'var(--muted, #a3a3a3)',
+      },
+      '.cm-lt-info-code': {
+        margin: '0',
+        padding: '0',
+        fontFamily: 'var(--mono-font, monospace)',
+        fontSize: '12px',
+        lineHeight: '1.5',
+        fontVariantNumeric: 'tabular-nums',
+        whiteSpace: 'pre-wrap',
+        color: 'var(--text, #e6e6e6)',
+      },
       '.cm-ai-replace-strike': {
         textDecoration: 'line-through',
         textDecorationColor: isDark
@@ -1268,6 +1372,13 @@ export class SqlConsoleController {
   private readonly onChange?: (doc: string) => void
   private detachWheelScroll: (() => void) | null = null
   private readonly aiInline?: CmInlineAiOptions
+  private liveTemplates: readonly LiveTemplateEntry[]
+  private liveTemplatesEnabled: boolean
+  private liveTemplatesExpandOnTab: boolean
+  private readonly getActiveSchema?: () => string | undefined
+  private readonly getActiveTable?: () => string | undefined
+  private readonly liveTemplateOptions: LiveTemplateTabExpandOptions
+  private readonly liveTemplateSource: CompletionSource
 
   constructor(options: SqlConsoleOptions) {
     this.currentDialect = options.dialect || 'sqlite'
@@ -1285,8 +1396,95 @@ export class SqlConsoleController {
     this.onVimModeChange = options.onVimModeChange
     this.onChange = options.onChange
     this.aiInline = options.aiInline
+    this.liveTemplates = Array.isArray(options.liveTemplates)
+      ? options.liveTemplates
+      : BUILTIN_LIVE_TEMPLATES
+    this.liveTemplatesEnabled = options.liveTemplatesEnabled !== false
+    this.liveTemplatesExpandOnTab = options.liveTemplatesExpandOnTab !== false
+    this.getActiveSchema = options.getActiveSchema
+    this.getActiveTable = options.getActiveTable
+    // MENTOR: closures read live fields so setLiveTemplates/settings never reconfigure compartments
+    this.liveTemplateOptions = {
+      getTemplates: () => this.liveTemplates,
+      getDialect: () => this.currentDialect,
+      getEnabled: () => this.liveTemplatesEnabled,
+      getExpandOnTab: () => this.liveTemplatesExpandOnTab,
+      getContext: () => this.resolveLiveTemplateContext(),
+      onBeforeExpand: (v) => v.dispatch({ effects: clearGhostEffect.of(undefined) }),
+      isModalMode: (v) => isModalNonInsertMode(v),
+    }
+    this.liveTemplateSource = createLiveTemplateCompletionSource(this.liveTemplateOptions)
 
     this.initEditor(options.parent, options.initialDoc)
+  }
+
+  private resolveLiveTemplateContext(): LiveTemplateEditorContext {
+    return {
+      activeSchema: this.getActiveSchema?.(),
+      activeTable: this.getActiveTable?.() ?? this.currentDefaultTable,
+    }
+  }
+
+  private buildCompletionExtensionWithTemplates(): Extension {
+    return buildCompletionExtension(
+      this.currentDialect,
+      this.currentSchema,
+      this.currentDefaultTable,
+      [this.liveTemplateSource]
+    )
+  }
+
+  private buildVimSnippetEscapeGuard(): Extension {
+    // In Vim Insert mode, clear active snippet + collapse placeholder selection before
+    // defaultKeymap's simplifySelection can swallow Escape, letting Vim return to Normal mode.
+    return Prec.highest(
+      EditorView.domEventHandlers({
+        keydown(event, view) {
+          if (event.key !== 'Escape' || event.ctrlKey || event.altKey || event.metaKey) {
+            return false
+          }
+          if (!isModalKeymapActive(view) || isModalNonInsertMode(view)) {
+            return false
+          }
+          if (view.state.field(ghostStateField, false)) {
+            return false
+          }
+          if (!hasActiveLiveTemplateSnippet(view.state)) {
+            return false
+          }
+          clearSnippet(view)
+          if (completionStatus(view.state) !== null) {
+            closeCompletion(view)
+          }
+          const sel = view.state.selection.main
+          if (!sel.empty) {
+            view.dispatch({ selection: { anchor: sel.head } })
+          }
+          return false
+        },
+      })
+    )
+  }
+
+  private buildLiveTemplateExtensions(): Extension[] {
+    const tabOptions = this.liveTemplateOptions
+    // Disable CM6's lazily appended Prec.highest default snippetKeymap so our priority chain
+    // (accept completion -> snippet field -> direct Tab expand) runs identically with/without AI.
+    const sharedGuards: Extension[] = [snippetKeymap.of([]), this.buildVimSnippetEscapeGuard()]
+    if (!this.aiInline) {
+      return [...sharedGuards, createCmLiveTemplatesExtension(tabOptions)]
+    }
+    // The AI extension owns Tab/Shift-Tab/Escape (Prec.highest); the fallback keymap stays inert
+    // so a single key press is never handled twice (e.g. the WCAG escape-armed Tab).
+    return [
+      ...sharedGuards,
+      createCmInlineAiExtension({
+        ...this.aiInline,
+        getDialect: () => this.currentDialect,
+        tryExpandLiveTemplate: (v) => tryExpandExactLiveTemplateAtCursor(v, tabOptions),
+      }),
+      createCmLiveTemplatesExtension({ ...tabOptions, isModalMode: () => true }),
+    ]
   }
 
   private buildKeymapExtension(): Extension {
@@ -1354,17 +1552,13 @@ export class SqlConsoleController {
         ...historyKeymap,
       ]),
       this.langCompartment.of(buildLanguageExtension(this.currentDialect)),
-      this.completionCompartment.of(
-        buildCompletionExtension(this.currentDialect, this.currentSchema, this.currentDefaultTable)
-      ),
+      this.completionCompartment.of(this.buildCompletionExtensionWithTemplates()),
       this.typographyCompartment.of(buildTypographyExtension(this.currentTypography)),
       docChangeListener,
       this.themeModeCompartment.of(buildEditorThemeExtension(this.isDarkTheme)),
       this.phrasesCompartment.of(EditorState.phrases.of(getCodeMirrorPhrases())),
       createCmSqlLintExtension({ getDialect: () => this.currentDialect }),
-      ...(this.aiInline
-        ? [createCmInlineAiExtension({ ...this.aiInline, getDialect: () => this.currentDialect })]
-        : []),
+      ...this.buildLiveTemplateExtensions(),
     ]
 
     const state = EditorState.create({
@@ -1391,9 +1585,7 @@ export class SqlConsoleController {
         clearGhostEffect.of(undefined),
         clearDbSqlErrorEffect.of(undefined),
         this.langCompartment.reconfigure(buildLanguageExtension(dialect)),
-        this.completionCompartment.reconfigure(
-          buildCompletionExtension(dialect, this.currentSchema, this.currentDefaultTable)
-        ),
+        this.completionCompartment.reconfigure(this.buildCompletionExtensionWithTemplates()),
         triggerSqlLintEffect.of(undefined),
       ],
     })
@@ -1410,9 +1602,7 @@ export class SqlConsoleController {
     }
 
     this.view.dispatch({
-      effects: this.completionCompartment.reconfigure(
-        buildCompletionExtension(this.currentDialect, this.currentSchema, this.currentDefaultTable)
-      ),
+      effects: this.completionCompartment.reconfigure(this.buildCompletionExtensionWithTemplates()),
     })
   }
 
@@ -1483,6 +1673,40 @@ export class SqlConsoleController {
     if (!insertTextAtEditorCursor(this.view, text)) return false
     this.view?.focus()
     return true
+  }
+
+  /**
+   * Replaces the live template catalog in O(1); the completion source reads it lazily.
+   */
+  public setLiveTemplates(entries: readonly LiveTemplateEntry[]): void {
+    if (!Array.isArray(entries)) return
+    this.liveTemplates = entries
+  }
+
+  /**
+   * Toggles live template completion and direct Tab expansion without reconfiguring the editor.
+   */
+  public setLiveTemplateSettings(opts: LiveTemplateSettingsPatch): void {
+    if (typeof opts?.enabled === 'boolean') this.liveTemplatesEnabled = opts.enabled
+    if (typeof opts?.expandOnTab === 'boolean') this.liveTemplatesExpandOnTab = opts.expandOnTab
+  }
+
+  /**
+   * Expands a template at the cursor or selection ($SELECTION$ receives the selected text).
+   */
+  public insertLiveTemplate(template: Pick<LiveTemplateEntry, 'body'>): boolean {
+    if (!this.view) return false
+    this.view.dispatch({ effects: clearGhostEffect.of(undefined) })
+    const inserted = expandLiveTemplateInView(this.view, template, this.resolveLiveTemplateContext())
+    if (inserted) this.view.focus()
+    return inserted
+  }
+
+  /**
+   * Returns true while live template tabstops are being navigated.
+   */
+  public hasActiveLiveTemplate(): boolean {
+    return hasActiveLiveTemplateSnippet(this.view?.state)
   }
 
   /**

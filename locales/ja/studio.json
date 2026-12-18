@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "アクティブなタブへ移動",
   "studio.tab.renamedNotice": "この接続は「{name}」に名前変更され、新しいタブで開かれました。この古いタブは閉じて問題ありません。",
   "studio.tab.deletedNotice": "この接続は削除されました。このタブを閉じてください。",
-  "studio.tab.duplicateGuardNotice": "このデータベース接続はこのワークスペース内のタブ「{name}」ですでに開かれています。競合防止のため重複タブは無効化されています。"
+  "studio.tab.duplicateGuardNotice": "このデータベース接続はこのワークスペース内のタブ「{name}」ですでに開かれています。競合防止のため重複タブは無効化されています。",
+  "studio.cm.completion.liveTemplate": "ライブテンプレート",
+  "studio.toolbar.templates": "テンプレート",
+  "studio.toolbar.templatesTitle": "ライブテンプレート (SQL スニペット)",
+  "studio.cmd.liveTemplates": "ライブテンプレート...",
+  "studio.shortcuts.sqlLiveTemplate": "ライブテンプレートを展開またはプレースホルダ移動"
 }

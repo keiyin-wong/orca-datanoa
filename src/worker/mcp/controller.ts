@@ -5,7 +5,10 @@ import { SAVED_CONNECTIONS_STORAGE_KEY, type ConnectionProfile } from '../../pro
 import { isMcpSupportedEngineId, type McpUnsupportedReasonCode } from '../../shared-mcp-catalog.js'
 import type { SessionManager } from '../session-manager'
 import type { WorkerRegisterHandler } from '../worker-utils'
-import { createMcpGrant, McpAccess, McpAccessError, type McpAccessLease, type McpClientGrant } from './access'
+import {
+  createMcpGrant, McpAccess, McpAccessError, normalizeMcpGrantLabel,
+  type McpAccessLease, type McpClientGrant,
+} from './access'
 import { McpToolError, startMcpTransport } from './transport'
 import {
   McpCursorPages, buildDatabaseOperation, buildMcpToolDefinitions, getRecord, isMcpIdentifier,
@@ -384,6 +387,73 @@ class LocalMcpController {
         }
         await this.install({ ...this.config, clients: [...this.config.clients, created.grant] })
         return { token: created.token }
+      })
+    })
+    register('mcp.client.update', (input, context) => {
+      const raw = getRecord(input)
+      if (!raw) throw new PanelRpcError('invalid_params')
+      const hasProfileIds = Object.hasOwn(raw, 'profileIds')
+      const hasAddProfileIds = Object.hasOwn(raw, 'addProfileIds')
+      const hasLabel = Object.hasOwn(raw, 'label')
+      if (hasProfileIds === hasAddProfileIds) throw new PanelRpcError('invalid_params')
+      const expectedKeys = [
+        'clientId',
+        ...(hasLabel ? ['label'] : []),
+        hasProfileIds ? 'profileIds' : 'addProfileIds',
+      ]
+      const record = inputRecord(input, expectedKeys)
+      const clientId = record.clientId
+      if (!isMcpIdentifier(clientId)) throw new PanelRpcError('invalid_params')
+      let normalizedLabel: string | undefined
+      if (hasLabel) {
+        if (typeof record.label !== 'string') throw new PanelRpcError('invalid_params')
+        try {
+          normalizedLabel = normalizeMcpGrantLabel(record.label)
+        } catch (err) {
+          if (err instanceof McpAccessError && err.code === 'invalid_grants') {
+            throw new PanelRpcError('invalid_params')
+          }
+          throw err
+        }
+      }
+      const requestedIds = parseProfileIds(hasProfileIds ? record.profileIds : record.addProfileIds)
+      if (!requestedIds.length) throw new PanelRpcError('invalid_params')
+      return this.mutate(context, async () => {
+        const existingIndex = this.config.clients.findIndex((client) => client.id === clientId)
+        if (existingIndex === -1) throw new PanelRpcError('invalid_params')
+        const existing = this.config.clients[existingIndex]
+        const profiles = this.profileRows(await this.options.sessions.getStoredConnections())
+        validatePanel(context)
+        const eligibleIds = new Set(
+          profiles
+            .filter((profile) => profile.supported && profile.access !== 'blocked')
+            .map((profile) => profile.id)
+        )
+        if (!requestedIds.every((id) => eligibleIds.has(id))) {
+          throw new PanelRpcError('invalid_params')
+        }
+        const nextProfileIds = hasProfileIds
+          ? requestedIds
+          : Array.from(new Set([...existing.profileIds, ...requestedIds]))
+        if (nextProfileIds.length === 0 || nextProfileIds.length > MAX_SHARED_PROFILES) {
+          throw new PanelRpcError('invalid_params')
+        }
+        const updated: McpClientGrant = {
+          id: existing.id,
+          label: normalizedLabel ?? existing.label,
+          digest: existing.digest,
+          profileIds: nextProfileIds,
+        }
+        const nextClients = this.config.clients.map((client, idx) => (idx === existingIndex ? updated : client))
+        await this.install({ ...this.config, clients: nextClients })
+        return {
+          ok: true,
+          client: {
+            id: updated.id,
+            label: updated.label,
+            profileIds: [...updated.profileIds],
+          },
+        }
       })
     })
     register('mcp.client.revoke', (input, context) => {

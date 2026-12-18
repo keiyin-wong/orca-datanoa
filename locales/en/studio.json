@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Switch to active tab",
   "studio.tab.renamedNotice": "This connection was renamed to \"{name}\" and opened in a new tab. You can safely close this old tab.",
   "studio.tab.deletedNotice": "This connection has been deleted. You can close this tab.",
-  "studio.tab.duplicateGuardNotice": "This database connection is already open in tab \"{name}\" in this workspace. Duplicate tabs are disabled to prevent conflicts."
+  "studio.tab.duplicateGuardNotice": "This database connection is already open in tab \"{name}\" in this workspace. Duplicate tabs are disabled to prevent conflicts.",
+  "studio.cm.completion.liveTemplate": "live template",
+  "studio.toolbar.templates": "Templates",
+  "studio.toolbar.templatesTitle": "Live templates (SQL snippets)",
+  "studio.cmd.liveTemplates": "Live templates...",
+  "studio.shortcuts.sqlLiveTemplate": "Expand live template or jump placeholders"
 }

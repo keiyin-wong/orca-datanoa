@@ -1536,5 +1536,10 @@
   "studio.tab.focusActiveTab": "Chuyển sang tab đang hoạt động",
   "studio.tab.renamedNotice": "Kết nối này đã đổi tên thành \"{name}\" và được mở ở tab mới. Bạn có thể đóng tab cũ này.",
   "studio.tab.deletedNotice": "Kết nối này đã bị xóa. Bạn có thể đóng tab này.",
-  "studio.tab.duplicateGuardNotice": "Kết nối cơ sở dữ liệu này đang mở sẵn ở tab \"{name}\" trong workspace này. Tab trùng lặp đã bị khóa để tránh xung đột."
+  "studio.tab.duplicateGuardNotice": "Kết nối cơ sở dữ liệu này đang mở sẵn ở tab \"{name}\" trong workspace này. Tab trùng lặp đã bị khóa để tránh xung đột.",
+  "studio.cm.completion.liveTemplate": "mẫu động",
+  "studio.toolbar.templates": "Mẫu động",
+  "studio.toolbar.templatesTitle": "Mẫu động (đoạn mã SQL)",
+  "studio.cmd.liveTemplates": "Mẫu động...",
+  "studio.shortcuts.sqlLiveTemplate": "Mở rộng mẫu động hoặc chuyển giữa các điểm dừng"
 }

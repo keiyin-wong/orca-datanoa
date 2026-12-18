@@ -2,6 +2,7 @@
 // Docked Side Panel runtime controller (extracted from panel.html)
 
 import { localizeConnectionCredentialError } from '../shared-connection-credential.js'
+import { getMcpDraftEligibility } from '../shared-mcp-catalog.js'
 import {
   createSessionSnapshotCoalescer,
   isPanelRateLimitError,
@@ -73,6 +74,8 @@ import {
   openSharedAiConfigModal,
   saveOrcaSettingsPatch,
 } from '../shared-ai-ui.js'
+import { BUILTIN_LIVE_TEMPLATES } from '../shared-live-templates.js'
+import { openSharedLiveTemplatesModal } from '../shared-live-templates-ui.js'
 import {
   closeActiveSharedLanguagePicker,
   formatUiLanguageButtonTitle,
@@ -342,11 +345,19 @@ let pendingReorderCount = 0
 let expectedSelfChangedEvents = 0
 let consumedSelfChangedEvents = 0
 let refreshConnectionsAfterReorder = false
+let panelLiveTemplates = [...BUILTIN_LIVE_TEMPLATES]
+let panelLiveTemplatesRevision = 0
+let panelLiveTemplatesEnabled = true
+let panelLiveTemplatesExpandOnTab = true
+let activeLiveTemplatesModalHandle = null
 
 function isAnyModalOpen() {
+  if (activeLiveTemplatesModalHandle?.isOpen?.()) {
+    return true
+  }
   if (
     document.querySelector(
-      '.datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .datanoa-fp-overlay, .panel-fp-backdrop, .datanoa-bind-params-overlay, .datanoa-ssh-trust-overlay, .modal-backdrop:not([hidden])'
+      '.datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .datanoa-fp-overlay, .panel-fp-backdrop, .datanoa-bind-params-overlay, .datanoa-ssh-trust-overlay, .datanoa-lt-overlay, .modal-backdrop:not([hidden])'
     )
   ) {
     return true
@@ -1819,6 +1830,9 @@ function setFormOpen(open) {
     const viewport = document.querySelector('.viewport')
     if (viewport) viewport.scrollTop = 0
     void connFormCtrl.refreshPanelByodAndWorkspaces?.()
+    if (!state.editingId) {
+      void connFormCtrl.refreshMcpClientsForForm?.()
+    }
   }
   savePanelViewState()
 }
@@ -1984,6 +1998,11 @@ const sqlCtrl = createPanelSqlController({
   state,
   QUERY_TIMEOUT_MS,
   VIRT_ROW_HEIGHT_PX,
+  liveTemplates: panelLiveTemplates,
+  liveTemplatesEnabled: panelLiveTemplatesEnabled,
+  liveTemplatesExpandOnTab: panelLiveTemplatesExpandOnTab,
+  getActiveSchema: () => state.activeSchema || undefined,
+  getActiveTable: () => state.activeTable || undefined,
   getActiveConn: () => getActiveConn(),
   getConnById: (id) => getConnById(id),
   getSqlGridSel: () => sqlGridSel,
@@ -2151,6 +2170,7 @@ const feedbackPaletteCtrl = createPanelFeedbackAndPaletteController({
   formatSqlInEditor: () => formatSqlInEditor(),
   openSqlFindReplace: () => openSqlFindReplace(),
   openSavedQueriesModal: () => savedQueriesCtrl.open(),
+  openLiveTemplatesModal: () => openPanelLiveTemplatesModal(),
   openCreateTableModal: () => openCreateTableModal(),
   refreshConnections: () => refreshConnections(),
   copyText: (...a) => copyText(...a),
@@ -6466,6 +6486,10 @@ $('saveFormBtn').addEventListener('click', async () => {
     savePhaseKey = 'panel.form.saving'
     updateButtonLoadingLabel(saveBtn, t('panel.form.saving'))
     const wasEditingBeforeSave = Boolean(state.editingId)
+    const mcpClientIdsToGrant =
+      !wasEditingBeforeSave && getMcpDraftEligibility(sub.profile).eligible
+        ? connFormCtrl.getSelectedMcpClientIds?.() || []
+        : []
     const existingBeforeSave = state.editingId
       ? state.connections.find((c) => c && c.id === state.editingId)
       : null
@@ -6477,6 +6501,24 @@ $('saveFormBtn').addEventListener('click', async () => {
     if (res?.ok) {
       state.hasUserInteraction = true
       const savedId = res.id || targetId
+      let mcpBannerMsg = ''
+      let mcpBannerTone = 'success'
+      if (!wasEditingBeforeSave && mcpClientIdsToGrant.length > 0) {
+        const mcpResults = await Promise.allSettled(
+          mcpClientIdsToGrant.map((clientId) =>
+            rpc('mcp.client.update', { clientId, addProfileIds: [savedId] }, { timeoutMs: QUERY_TIMEOUT_MS })
+          )
+        )
+        if (!isPanelActive()) return
+        const failedCount = mcpResults.filter((r) => r.status === 'rejected').length
+        if (failedCount === 0) {
+          mcpBannerMsg = t('panel.mcp.connMcpAddedNotice', { count: mcpClientIdsToGrant.length })
+          mcpBannerTone = 'success'
+        } else {
+          mcpBannerMsg = t('panel.mcp.connMcpAddPartialWarn')
+          mcpBannerTone = 'warn'
+        }
+      }
       if (nextWorkspaceScope && (!wasEditingBeforeSave || nextWorkspaceScope !== prevWorkspaceScope)) {
         lastAutoOpenedWorkspaceKey = `${nextWorkspaceScope}::${savedId}`
       }
@@ -6510,7 +6552,13 @@ $('saveFormBtn').addEventListener('click', async () => {
       await refreshConnections()
       if (!isPanelActive()) return
       if (!state.schemaErrors[savedId] && bannerActionContext?.source !== 'schema') {
-        showBanner(t('panel.conn.connectedTo', { name: sub.profile.name }), 'success')
+        if (mcpBannerMsg) {
+          showBanner(mcpBannerMsg, mcpBannerTone)
+        } else {
+          showBanner(t('panel.conn.connectedTo', { name: sub.profile.name }), 'success')
+        }
+      } else if (mcpBannerMsg && mcpBannerTone === 'warn') {
+        showBanner(mcpBannerMsg, 'warn')
       }
       if (nextWorkspaceScope && (!wasEditingBeforeSave || nextWorkspaceScope !== prevWorkspaceScope)) {
         void openFullStudio({ connectionId: savedId, workspaceId: nextWorkspaceScope })
@@ -7795,6 +7843,7 @@ const savedQueriesCtrl = createPanelSavedQueriesController({
 $('formatSqlBtn')?.addEventListener('click', formatSqlInEditor)
 $('findSqlBtn')?.addEventListener('click', () => openSqlFindReplace())
 $('savedQueriesBtn')?.addEventListener('click', () => savedQueriesCtrl.open())
+$('liveTemplatesBtn')?.addEventListener('click', () => openPanelLiveTemplatesModal())
 
 $('cancelSqlBtn').addEventListener('click', async () => {
   const targetQueryId = state.activeWorkerQueryId || state.activeQueryId
@@ -8018,7 +8067,8 @@ document.addEventListener('keydown', (e) => {
       document.querySelector('.datanoa-logs-backdrop') ||
       document.querySelector('.panel-fp-backdrop') ||
       document.querySelector('.datanoa-ssh-trust-overlay') ||
-      document.querySelector('.datanoa-bind-params-overlay')
+      document.querySelector('.datanoa-bind-params-overlay') ||
+      document.querySelector('.datanoa-lt-overlay')
     ) {
       return
     }
@@ -8058,6 +8108,15 @@ document.addEventListener('keydown', (e) => {
     }
     return
   }
+  if (activeLiveTemplatesModalHandle?.isOpen?.()) {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!activeLiveTemplatesModalHandle.isBusy?.()) {
+      activeLiveTemplatesModalHandle.close()
+      activeLiveTemplatesModalHandle = null
+    }
+    return
+  }
   if (
     document.querySelector('.panel-fp-backdrop') ||
     document.querySelector('.datanoa-logs-backdrop') ||
@@ -8073,6 +8132,13 @@ document.addEventListener('keydown', (e) => {
   if (
     !getActivePanelModalEl() &&
     (sqlCtrl?.isSqlVimEscapeTarget?.(e.target) || sqlCtrl?.isSqlVimEscapeTarget?.(activeEl))
+  ) {
+    return
+  }
+  if (
+    !getActivePanelModalEl() &&
+    sqlCtrl?.hasActiveLiveTemplate?.() &&
+    (sqlCtrl?.isSqlEditorTarget?.(e.target) || sqlCtrl?.isSqlEditorTarget?.(activeEl))
   ) {
     return
   }
@@ -8326,12 +8392,21 @@ if (typeof window.orca?.settings?.onDidChange === 'function') {
           'shortcutRunAll',
           'shortcutFormatSql',
         ])
+        const panelLiveTemplateKeys = new Set([
+          'liveTemplatesEnabled',
+          'liveTemplatesExpandOnTab',
+        ])
         if (typeof k === 'string') {
           const strippedKey = k.startsWith('datanoa.') ? k.slice('datanoa.'.length) : k
           if (panelKeymapKeys.has(strippedKey)) {
             void hydratePanelKeymapSettings(strippedKey)
           } else if (k === 'all') {
             void hydratePanelKeymapSettings()
+          }
+          if (panelLiveTemplateKeys.has(strippedKey)) {
+            void hydratePanelLiveTemplateSettings(strippedKey)
+          } else if (k === 'all') {
+            void hydratePanelLiveTemplateSettings()
           }
           if (
             k === 'all' ||
@@ -8342,6 +8417,7 @@ if (typeof window.orca?.settings?.onDidChange === 'function') {
           }
         } else if (!k) {
           void hydratePanelKeymapSettings()
+          void hydratePanelLiveTemplateSettings()
           void hydratePanelLocale()
         }
       })
@@ -8368,6 +8444,16 @@ if (window.orca?.plugin?.on) {
       })
     )
     trackOrcaDisposable(window.orca.plugin.on('ai.status.changed', (snapshot) => applyAiStatus(snapshot)))
+    trackOrcaDisposable(
+      window.orca.plugin.on('liveTemplates.changed', (payload) => {
+        if (!isPanelActive()) return
+        const rawRev = payload && typeof payload === 'object' ? payload.revision : undefined
+        const rev = typeof rawRev === 'number' && Number.isFinite(rawRev) ? rawRev : 0
+        if (rev === 0 || rev > panelLiveTemplatesRevision) {
+          void hydratePanelLiveTemplates()
+        }
+      })
+    )
     trackOrcaDisposable(window.orca.plugin.on('logs.updated', (ev) => {
       if (!isPanelActive() || !ev || typeof ev !== 'object') return
       logsBadgeCtrl.onUpdated(ev)
@@ -8632,6 +8718,12 @@ const onPanelPageHide = () => {
   closeExistingPanelLogsBackdrops()
   logsUpdateListeners.clear()
   closeAllSshHostKeyModals()
+  if (activeLiveTemplatesModalHandle) {
+    try {
+      activeLiveTemplatesModalHandle.close()
+    } catch {}
+    activeLiveTemplatesModalHandle = null
+  }
   savedQueriesCtrl.close()
   txCtrl?.rollbackOnUnload?.()
   txCtrl?.destroy?.()
@@ -8713,11 +8805,14 @@ async function hydratePanelBootSettings() {
         'shortcutRunStatement',
         'shortcutRunAll',
         'shortcutFormatSql',
+        'liveTemplatesEnabled',
+        'liveTemplatesExpandOnTab',
       ],
       (fn, opts) => scheduleHostCall(opts?.method || 'host:settings.get', fn, opts)
     )
     if (!isPanelActive()) return
     applyPanelKeymapSnapshot(snapshot)
+    applyPanelLiveTemplateSettingsSnapshot(snapshot)
     await applyPanelLocaleValue(snapshot.uiLanguage)
   } catch {
     // Non-blocking when settings API is absent under minimal test mocks
@@ -8739,6 +8834,111 @@ async function hydratePanelKeymapSettings(changedKey) {
     applyPanelKeymapSnapshot(snapshot, changedKey)
   } catch {
     // Non-blocking when settings API is absent
+  }
+}
+
+function applyPanelLiveTemplatesState(entries, revision) {
+  if (!isPanelActive() || !Array.isArray(entries)) return
+  if (typeof revision === 'number' && Number.isFinite(revision) && revision > 0) {
+    if (revision < panelLiveTemplatesRevision) return
+    panelLiveTemplatesRevision = revision
+  }
+  panelLiveTemplates = [...entries]
+  sqlCtrl?.setLiveTemplates?.(panelLiveTemplates)
+}
+
+function applyPanelLiveTemplateSettings(patch) {
+  if (!isPanelActive() || !patch || typeof patch !== 'object') return
+  if (typeof patch.enabled === 'boolean') {
+    panelLiveTemplatesEnabled = patch.enabled
+  }
+  if (typeof patch.expandOnTab === 'boolean') {
+    panelLiveTemplatesExpandOnTab = patch.expandOnTab
+  }
+  sqlCtrl?.setLiveTemplateSettings?.({
+    enabled: panelLiveTemplatesEnabled,
+    expandOnTab: panelLiveTemplatesExpandOnTab,
+  })
+}
+
+function applyPanelLiveTemplateSettingsSnapshot(snapshot, changedKey) {
+  if (!isPanelActive() || !snapshot || typeof snapshot !== 'object') return
+  const patch = {}
+  if (!changedKey || changedKey === 'liveTemplatesEnabled') {
+    patch.enabled =
+      typeof snapshot.liveTemplatesEnabled === 'boolean' ? snapshot.liveTemplatesEnabled : true
+  }
+  if (!changedKey || changedKey === 'liveTemplatesExpandOnTab') {
+    patch.expandOnTab =
+      typeof snapshot.liveTemplatesExpandOnTab === 'boolean'
+        ? snapshot.liveTemplatesExpandOnTab
+        : true
+  }
+  applyPanelLiveTemplateSettings(patch)
+}
+
+async function hydratePanelLiveTemplates() {
+  if (!isPanelActive() || typeof window === 'undefined' || !window.orca?.plugin?.request) return
+  try {
+    const res = await rpc('liveTemplates.list', undefined, { priority: 'background' })
+    if (!isPanelActive() || !res || !Array.isArray(res.entries)) return
+    applyPanelLiveTemplatesState(res.entries, res.revision)
+  } catch {
+    // Non-blocking when worker is booting or under minimal mock
+  }
+}
+
+async function hydratePanelLiveTemplateSettings(changedKey) {
+  try {
+    const settingsApi = window.orca?.settings
+    if (typeof settingsApi?.get !== 'function') return
+    const targetKeys = changedKey
+      ? [changedKey]
+      : ['liveTemplatesEnabled', 'liveTemplatesExpandOnTab']
+    const snapshot = await readCoalescedOrcaSettings(
+      settingsApi,
+      targetKeys,
+      (fn, opts) => scheduleHostCall(opts?.method || 'host:settings.get', fn, opts)
+    )
+    applyPanelLiveTemplateSettingsSnapshot(snapshot, changedKey)
+  } catch {
+    // Non-blocking when settings API is absent
+  }
+}
+
+function openPanelLiveTemplatesModal() {
+  if (!isPanelActive()) return
+  closeContextMenu()
+  closeDataColsPopover()
+  closePanelComboPopover()
+  closeHeaderMoreMenu({ restoreFocus: false })
+  if (activeLiveTemplatesModalHandle?.isOpen?.()) {
+    if (activeLiveTemplatesModalHandle.isBusy?.()) return
+    activeLiveTemplatesModalHandle.close()
+    activeLiveTemplatesModalHandle = null
+  }
+  const handle = openSharedLiveTemplatesModal({
+    requestPlugin: (method, payload) => rpc(method, payload),
+    activeDialect: getActiveConn()?.driver,
+    liveTemplatesEnabled: panelLiveTemplatesEnabled,
+    liveTemplatesExpandOnTab: panelLiveTemplatesExpandOnTab,
+    selectedSql: sqlCtrl?.getSelectedSql?.() || undefined,
+    onTemplatesChanged: (entries, revision) => {
+      applyPanelLiveTemplatesState(entries, revision)
+    },
+    onSettingsChanged: (next) => {
+      applyPanelLiveTemplateSettings(next)
+    },
+    onInsertTemplate: (tpl) => {
+      switchTab('sql')
+      sqlCtrl?.insertLiveTemplate?.(tpl)
+    },
+    onStatus: (msg) => {
+      if (msg) showBanner(msg, 'neutral')
+    },
+  })
+  if (handle.isOpen()) {
+    activeLiveTemplatesModalHandle = handle
   }
 }
 
@@ -8977,6 +9177,7 @@ function applyPanelLocale() {
   connFormCtrl?.refreshLocale?.()
   sqlCtrl?.refreshLocale?.()
   savedQueriesCtrl?.refreshLocale?.()
+  activeLiveTemplatesModalHandle?.refreshLocale?.()
   txCtrl?.applyLocale?.()
   feedbackPaletteCtrl?.refreshLocale?.()
   if (bannerActionContext?.source === 'schema') {
@@ -9108,19 +9309,34 @@ void Promise.resolve(bootRefreshPromise)
   .catch(() => {})
   .then(() => Promise.allSettled(Array.from(schemaInFlightByConn.values())))
   .finally(() => {
-    if (!isPanelActive() || !window.orca?.on) return
-    for (const event of ['workspace.created', 'workspace.removed']) {
-      void scheduleHostCall(
-        'host:events.subscribe',
-        () => {
-          if (!isPanelActive() || !window.orca?.on) return
-          trackOrcaDisposable(
-            window.orca.on(event, () => {
-              void refreshCurrentWorkspacePins(currentHostWorkspaceId, { force: true })
-            })
-          )
-        },
-        { priority: 'background' }
-      ).catch(() => {})
+    if (!isPanelActive()) return
+    const subPromises = []
+    if (window.orca?.on) {
+      for (const event of ['workspace.created', 'workspace.removed']) {
+        subPromises.push(
+          scheduleHostCall(
+            'host:events.subscribe',
+            () => {
+              if (!isPanelActive() || !window.orca?.on) return
+              trackOrcaDisposable(
+                window.orca.on(event, () => {
+                  void refreshCurrentWorkspacePins(currentHostWorkspaceId, { force: true })
+                })
+              )
+            },
+            { priority: 'background' }
+          ).catch(() => {})
+        )
+      }
     }
+    void Promise.all(subPromises).finally(() => {
+      if (!isPanelActive()) return
+      const timer = setTimeout(() => {
+        if (isPanelActive()) {
+          void hydratePanelLiveTemplates()
+        }
+      }, 15)
+      if (typeof timer?.unref === 'function') timer.unref()
+      trackOrcaDisposable({ dispose: () => clearTimeout(timer) })
+    })
   })

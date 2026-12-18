@@ -1027,7 +1027,7 @@ export { EditorState, EditorSelection, Compartment, StateField, StateEffect, Pre
 export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, Decoration, WidgetType, ViewPlugin, hoverTooltip, placeholder } from '@codemirror/view';
 export { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 export { HighlightStyle, syntaxHighlighting, LanguageSupport, StreamLanguage, foldGutter, codeFolding, foldKeymap, bracketMatching } from '@codemirror/language';
-export { autocompletion, completionKeymap, completionStatus, closeCompletion, acceptCompletion } from '@codemirror/autocomplete';
+export { autocompletion, completionKeymap, completionStatus, closeCompletion, acceptCompletion, snippet, snippetCompletion, nextSnippetField, prevSnippetField, clearSnippet, hasNextSnippetField, hasPrevSnippetField, snippetKeymap, startCompletion } from '@codemirror/autocomplete';
 export { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 export { sql, SQLite, PostgreSQL, MySQL, MariaSQL, schemaCompletionSource } from '@codemirror/lang-sql';
 export { tags } from '@lezer/highlight';
@@ -1061,7 +1061,7 @@ export { EditorState, EditorSelection, Compartment, StateField, StateEffect, Pre
 export { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, Decoration, WidgetType, ViewPlugin, hoverTooltip, placeholder, type DecorationSet, type ViewUpdate, type Tooltip } from '@codemirror/view';
 export { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 export { HighlightStyle, syntaxHighlighting, LanguageSupport, StreamLanguage, foldGutter, codeFolding, foldKeymap, bracketMatching } from '@codemirror/language';
-export { autocompletion, completionKeymap, completionStatus, closeCompletion, acceptCompletion } from '@codemirror/autocomplete';
+export { autocompletion, completionKeymap, completionStatus, closeCompletion, acceptCompletion, snippet, snippetCompletion, nextSnippetField, prevSnippetField, clearSnippet, hasNextSnippetField, hasPrevSnippetField, snippetKeymap, startCompletion, type Completion, type CompletionContext, type CompletionInfo, type CompletionResult, type CompletionSource } from '@codemirror/autocomplete';
 export { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 export { sql, SQLite, PostgreSQL, MySQL, MariaSQL, schemaCompletionSource, type SQLDialect } from '@codemirror/lang-sql';
 export { tags } from '@lezer/highlight';
