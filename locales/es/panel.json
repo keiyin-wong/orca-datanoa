@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "Servidor y punto de enlace",
   "panel.mcp.endpointCopied": "Punto de enlace copiado al portapapeles.",
   "panel.mcp.guideTitle": "Configuración rápida de cliente (JSON) y herramientas",
-  "panel.mcp.guideSummary": "13 herramientas",
+  "panel.mcp.guideSummary": "16 herramientas",
   "panel.mcp.snippetLabel": "Configuración de cliente MCP (mcpServers)",
   "panel.mcp.copyJsonBtn": "Copiar JSON",
   "panel.mcp.configCopied": "Configuración JSON copiada al portapapeles.",
-  "panel.mcp.guideToolsRule": "Expone 13 herramientas: exploración de conexiones y esquema, consulta de tablas, conteo, EXPLAIN, SQL de lectura/escritura y lectura/escritura estructurada de MongoDB/Redis.",
+  "panel.mcp.guideToolsRule": "Expone 16 herramientas: exploración de conexiones y esquema, consulta de tablas, conteo, EXPLAIN, SQL de lectura/escritura, visualización de resultados, SQL y tablas en Datanoa, y lectura/escritura estructurada de MongoDB/Redis.",
   "panel.mcp.guideApprovalRule": "Por defecto, las escrituras requieren aprobación interactiva en el panel lateral o Studio a pantalla completa (límite de 45 s; el rechazo o vencimiento activa una pausa de 60 s). La aprobación automática está desactivada por defecto.",
   "panel.mcp.guideEligibilityRule": "Admite 12 motores integrados en conexiones globales guardadas sin fijación de Workspace Scope, túneles SSH ni opciones personalizadas.",
   "panel.mcp.profilesCaption": "Define el acceso por conexión antes de asignar conexiones a los clientes MCP.",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "Incluye esta nueva conexión en clientes Local MCP existentes ahora mismo. Puedes omitirlo y actualizar los clientes más tarde en la configuración de Local MCP.",
   "panel.mcp.connMcpIneligibleHint": "Esta configuración de conexión no es apta para Local MCP ({reason}).",
   "panel.mcp.connMcpAddedNotice": "Conexión guardada y añadida a {count} cliente(s) MCP.",
-  "panel.mcp.connMcpAddPartialWarn": "Conexión guardada, pero no se pudo actualizar el acceso de clientes Local MCP. Puedes actualizarlos en la configuración de Local MCP."
+  "panel.mcp.connMcpAddPartialWarn": "Conexión guardada, pero no se pudo actualizar el acceso de clientes Local MCP. Puedes actualizarlos en la configuración de Local MCP.",
+  "panel.mcp.presentationReady": "Resultado de IA listo",
+  "panel.mcp.presentationOpenTitle": "Abrir resultado de IA en Studio"
 }

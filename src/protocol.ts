@@ -45,6 +45,8 @@ export interface StudioOpenedEvent {
   docPath?: string
   documentKey?: string | null
   sequence?: number
+  /** An `McpPresentation` to show; it may have been dropped since. */
+  presentationId?: string
 }
 
 /**
@@ -926,6 +928,7 @@ interface DatanoaPluginRequests {
       viewMode?: StudioViewMode
       action?: 'import'
       workspaceId?: string
+      presentationId?: string
     }
     output: {
       ok: boolean
@@ -1491,6 +1494,19 @@ interface DatanoaPluginRequests {
     }
     output: { ok: boolean }
   }
+  /** Oldest first. For a view that opened after `mcp.presentation.added` was posted. */
+  'mcp.presentation.list': {
+    input?: Record<string, never>
+    output: { items: McpPresentationSummary[] }
+  }
+  /**
+   * `null` once the entry was dropped or its connection deleted. Every open view calls this as
+   * soon as `mcp.presentation.added` arrives: that is how the agent learns a view is open.
+   */
+  'mcp.presentation.get': {
+    input: { id: string }
+    output: McpPresentation | null
+  }
 }
 
 export type McpAccessMode = 'blocked' | 'readOnly' | 'readWrite'
@@ -1530,6 +1546,53 @@ export interface McpApprovalClaimResult {
   profileName: string
   mode: 'read' | 'write'
   preview: string
+}
+
+export interface McpPresentationResult {
+  columns: string[]
+  rows: unknown[][]
+  rowCount: number
+  truncated: boolean
+  elapsedMs: number
+}
+
+/**
+ * Something an AI agent asked Datanoa to show. Kept in worker memory only, never on disk.
+ * `title`, SQL, names and cell values come from the agent or the database: render them as text.
+ * Showing one never changes the active tab, active connection, focus or unsaved text.
+ */
+export type McpPresentation = {
+  id: string
+  createdAt: string
+  connectionId: string
+  title: string
+} & (
+  | {
+      kind: 'result'
+      sql: string
+      database?: string
+      result?: McpPresentationResult
+      error?: string
+    }
+  | { kind: 'sql'; sql: string; database?: string }
+  | {
+      kind: 'table'
+      database?: string
+      schema?: string
+      name: string
+      where?: string
+      orderBy?: string
+    }
+)
+
+export type McpPresentationKind = McpPresentation['kind']
+
+export interface McpPresentationSummary {
+  id: string
+  createdAt: string
+  connectionId: string
+  title: string
+  kind: McpPresentationKind
 }
 
 export type PluginLogLevel = 'info' | 'warn' | 'error'
@@ -1848,12 +1911,14 @@ interface DatanoaPluginPanelEvents {
     docPath?: string
     documentKey?: string | null
     sequence?: number
+    presentationId?: string
   }
   'studio.tabSuperseded': StudioTabSupersededEvent
   'studio.connectionDeleted': StudioConnectionDeletedEvent
   'logs.updated': PluginLogsUpdatedEvent
   'mcp.approval.requested': { id: string }
   'mcp.approval.closed': { id: string }
+  'mcp.presentation.added': { id: string; kind: McpPresentationKind; connectionId: string }
   'liveTemplates.changed': { revision: number; count: number }
   'jumpserver.changed': JumpServerStatus
 }

@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "Server & Endpoint",
   "panel.mcp.endpointCopied": "Endpoint copied to clipboard.",
   "panel.mcp.guideTitle": "Quick Client Config (JSON) & Tools",
-  "panel.mcp.guideSummary": "13 Tools",
+  "panel.mcp.guideSummary": "16 Tools",
   "panel.mcp.snippetLabel": "MCP Client Config (mcpServers)",
   "panel.mcp.copyJsonBtn": "Copy JSON",
   "panel.mcp.configCopied": "JSON config copied to clipboard.",
-  "panel.mcp.guideToolsRule": "Exposes 13 tools: connection & schema discovery, browse, count, EXPLAIN, read/write SQL, and structured MongoDB/Redis read/write.",
+  "panel.mcp.guideToolsRule": "Exposes 16 tools: connection & schema discovery, browse, count, EXPLAIN, read/write SQL, showing results, SQL, and tables in Datanoa, and structured MongoDB/Redis read/write.",
   "panel.mcp.guideApprovalRule": "By default, writes require interactive approval in Side Panel or Fullscreen Studio (45s timeout; denial or expiry triggers a 60s cooldown). Auto-approve is off by default.",
   "panel.mcp.guideEligibilityRule": "Supports 12 built-in engines on saved global connections without Workspace Scope pins, SSH tunnels, or custom options.",
   "panel.mcp.profilesCaption": "Set per-connection access before assigning connections to MCP clients.",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "Include this new connection in existing Local MCP clients right away. You can skip this and update clients later in Local MCP settings.",
   "panel.mcp.connMcpIneligibleHint": "This connection configuration is not eligible for Local MCP ({reason}).",
   "panel.mcp.connMcpAddedNotice": "Connection saved and added to {count} MCP client(s).",
-  "panel.mcp.connMcpAddPartialWarn": "Connection saved, but Local MCP client access could not be updated. You can update clients in Local MCP settings."
+  "panel.mcp.connMcpAddPartialWarn": "Connection saved, but Local MCP client access could not be updated. You can update clients in Local MCP settings.",
+  "panel.mcp.presentationReady": "AI result ready",
+  "panel.mcp.presentationOpenTitle": "Open AI result in Studio"
 }

@@ -27,6 +27,96 @@ const DEFAULT_PORT = 38337
 const MAX_CLIENTS = 32
 const COPY_FEEDBACK_MS = 1200
 const SVG_NS = 'http://www.w3.org/2000/svg'
+const MCP_PRESENTATION_ID_RE = /^[A-Za-z0-9_-]{1,64}$/
+const MCP_PRESENTATION_CLOSED_IDS_KEY = 'datanoa.mcpPresentationClosedIds'
+const MCP_PRESENTATION_READ_IDS_KEY = 'datanoa.mcpPresentationReadIds'
+const MAX_STORED_MCP_PRESENTATION_IDS = 100
+
+function normalizePresentationIdList(raw) {
+  if (!Array.isArray(raw)) return []
+  const out = []
+  const seen = new Set()
+  for (const item of raw) {
+    if (typeof item !== 'string' || !MCP_PRESENTATION_ID_RE.test(item) || seen.has(item)) continue
+    seen.add(item)
+    out.push(item)
+  }
+  return out.length > MAX_STORED_MCP_PRESENTATION_IDS
+    ? out.slice(out.length - MAX_STORED_MCP_PRESENTATION_IDS)
+    : out
+}
+
+function readStoredPresentationIdList(key) {
+  if (typeof window === 'undefined' || !window.localStorage) return []
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return []
+    return normalizePresentationIdList(JSON.parse(raw))
+  } catch {
+    return []
+  }
+}
+
+function writeStoredPresentationIdList(key, ids) {
+  if (typeof window === 'undefined' || !window.localStorage) return
+  try {
+    window.localStorage.setItem(key, JSON.stringify(normalizePresentationIdList(ids)))
+  } catch {
+    // Ignore storage quota / privacy errors
+  }
+}
+
+function hasStoredPresentationId(key, localSet, id) {
+  if (localSet.has(id)) return true
+  return readStoredPresentationIdList(key).includes(id)
+}
+
+function recordStoredPresentationId(key, localSet, id) {
+  if (typeof id !== 'string' || !MCP_PRESENTATION_ID_RE.test(id)) return
+  localSet.add(id)
+  if (localSet.size > MAX_STORED_MCP_PRESENTATION_IDS) {
+    const oldest = localSet.values().next().value
+    if (oldest !== undefined) localSet.delete(oldest)
+  }
+  const existing = readStoredPresentationIdList(key).filter((item) => item !== id)
+  existing.push(id)
+  writeStoredPresentationIdList(key, existing)
+  if (typeof window === 'undefined') return
+  const storageApi = window.orca?.storage
+  if (typeof storageApi?.set !== 'function') return
+  void (async () => {
+    try {
+      const remoteRaw =
+        typeof storageApi.get === 'function' ? await storageApi.get(key) : null
+      const merged = normalizePresentationIdList([
+        ...normalizePresentationIdList(remoteRaw),
+        ...existing,
+      ])
+      await storageApi.set(key, merged)
+    } catch {
+      // Ignore host storage write errors
+    }
+  })()
+}
+
+async function hydrateStoredPresentationIdSet(key, localSet) {
+  const fromLocal = readStoredPresentationIdList(key)
+  for (const id of fromLocal) localSet.add(id)
+  if (typeof window === 'undefined') return
+  const storageApi = window.orca?.storage
+  if (typeof storageApi?.get !== 'function') return
+  try {
+    const remoteRaw = await storageApi.get(key)
+    const fromRemote = normalizePresentationIdList(remoteRaw)
+    if (fromRemote.length > 0) {
+      const merged = normalizePresentationIdList([...fromLocal, ...fromRemote])
+      for (const id of merged) localSet.add(id)
+      writeStoredPresentationIdList(key, merged)
+    }
+  } catch {
+    // Ignore host storage read errors
+  }
+}
 
 function isDocumentVisible() {
   return typeof document !== 'undefined' && document.visibilityState === 'visible'
@@ -110,7 +200,7 @@ function getNormalizedProfiles(profiles) {
 }
 
 export function createPanelMcpController(deps) {
-  const { $, rpc, t, isPanelActive, trackOrcaDisposable, copyText } = deps
+  const { $, rpc, t, isPanelActive, trackOrcaDisposable, copyText, openStudioForPresentation } = deps
 
   let settingsSnapshot = null
   let settingsBusy = false
@@ -134,6 +224,10 @@ export function createPanelMcpController(deps) {
   let claimingApprovalId = null
   const inFlightClaimIds = new Set()
   const closedApprovalIds = new Set()
+  let latestPresentation = null
+  let presentationFetchSeq = 0
+  const closedPresentationIds = new Set()
+  const readPresentationIds = new Set()
   const copyResetTimers = new Map()
   let resolvingApproval = false
   let lastSettingsTrigger = null
@@ -2099,6 +2193,115 @@ export function createPanelMcpController(deps) {
       void resolveActiveApproval(true)
     }, sig)
 
+    const hidePresentationNotice = () => {
+      latestPresentation = null
+      const noticeEl = $('mcpPresentationNotice')
+      const titleEl = $('mcpPresentationTitle')
+      if (titleEl) titleEl.textContent = ''
+      if (noticeEl) noticeEl.hidden = true
+    }
+
+    const showPresentationNotice = (entry) => {
+      latestPresentation = {
+        id: entry.id,
+        connectionId: typeof entry.connectionId === 'string' ? entry.connectionId : '',
+        title: typeof entry.title === 'string' ? entry.title : '',
+        kind: typeof entry.kind === 'string' ? entry.kind : 'result',
+      }
+      const noticeEl = $('mcpPresentationNotice')
+      const titleEl = $('mcpPresentationTitle')
+      if (titleEl) {
+        titleEl.textContent = latestPresentation.title
+        titleEl.title = latestPresentation.title
+      }
+      if (noticeEl) {
+        noticeEl.dataset.presentationId = latestPresentation.id
+        noticeEl.hidden = false
+      }
+    }
+
+    $('mcpPresentationOpenBtn')?.addEventListener('click', () => {
+      const target = latestPresentation
+      if (!target) return
+      recordStoredPresentationId(MCP_PRESENTATION_READ_IDS_KEY, readPresentationIds, target.id)
+      hidePresentationNotice()
+      if (typeof openStudioForPresentation === 'function') {
+        openStudioForPresentation({
+          connectionId: target.connectionId,
+          presentationId: target.id,
+        })
+      }
+    }, sig)
+
+    $('mcpPresentationDismissBtn')?.addEventListener('click', () => {
+      const target = latestPresentation
+      if (target) {
+        recordStoredPresentationId(MCP_PRESENTATION_CLOSED_IDS_KEY, closedPresentationIds, target.id)
+      }
+      hidePresentationNotice()
+    }, sig)
+
+    const handlePresentationAdded = async (ev) => {
+      const id = ev && typeof ev === 'object' && typeof ev.id === 'string' ? ev.id.trim() : ''
+      if (!MCP_PRESENTATION_ID_RE.test(id) || disposed || !isPanelActive()) return
+      const seq = ++presentationFetchSeq
+      let entry = null
+      try {
+        entry = await rpc('mcp.presentation.get', { id }, { priority: 'foreground' })
+      } catch {
+        return
+      }
+      if (disposed || !isPanelActive() || seq !== presentationFetchSeq) return
+      if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string') {
+        return
+      }
+      if (
+        hasStoredPresentationId(MCP_PRESENTATION_CLOSED_IDS_KEY, closedPresentationIds, entry.id) ||
+        hasStoredPresentationId(MCP_PRESENTATION_READ_IDS_KEY, readPresentationIds, entry.id)
+      ) {
+        return
+      }
+      showPresentationNotice(entry)
+    }
+
+    if (typeof window.orca?.storage?.onDidChange === 'function') {
+      try {
+        trackOrcaDisposable(
+          window.orca.storage.onDidChange((change) => {
+            if (disposed || !isPanelActive() || !change) return
+            if (
+              change.key === MCP_PRESENTATION_CLOSED_IDS_KEY ||
+              change.key === MCP_PRESENTATION_READ_IDS_KEY
+            ) {
+              const targetSet =
+                change.key === MCP_PRESENTATION_CLOSED_IDS_KEY
+                  ? closedPresentationIds
+                  : readPresentationIds
+              void hydrateStoredPresentationIdSet(change.key, targetSet).then(() => {
+                if (
+                  latestPresentation &&
+                  (hasStoredPresentationId(
+                    MCP_PRESENTATION_CLOSED_IDS_KEY,
+                    closedPresentationIds,
+                    latestPresentation.id
+                  ) ||
+                    hasStoredPresentationId(
+                      MCP_PRESENTATION_READ_IDS_KEY,
+                      readPresentationIds,
+                      latestPresentation.id
+                    ))
+                ) {
+                  hidePresentationNotice()
+                }
+              })
+            }
+          })
+        )
+      } catch {
+        // Optional storage change event
+      }
+    }
+
     const settingsModal = $('mcpSettingsModal')
     if (settingsModal) {
       let pointerDownTarget = null
@@ -2122,6 +2325,9 @@ export function createPanelMcpController(deps) {
         }))
         trackOrcaDisposable(window.orca.plugin.on('mcp.approval.closed', (ev) => {
           handleApprovalClosed(ev)
+        }))
+        trackOrcaDisposable(window.orca.plugin.on('mcp.presentation.added', (ev) => {
+          void handlePresentationAdded(ev)
         }))
       } catch (err) {
         console.warn('[PanelMcp] Failed to subscribe to MCP approval events:', err)
@@ -2164,11 +2370,64 @@ export function createPanelMcpController(deps) {
     }
     const settingsModal = $('mcpSettingsModal')
     if (settingsModal) settingsModal.hidden = true
+    latestPresentation = null
+    presentationFetchSeq += 1
+    const noticeEl = $('mcpPresentationNotice')
+    const titleEl = $('mcpPresentationTitle')
+    if (titleEl) titleEl.textContent = ''
+    if (noticeEl) noticeEl.hidden = true
+  }
+
+  async function hydratePresentationNotice() {
+    if (disposed || !isPanelActive()) return
+    const seq = ++presentationFetchSeq
+    await Promise.all([
+      hydrateStoredPresentationIdSet(MCP_PRESENTATION_CLOSED_IDS_KEY, closedPresentationIds),
+      hydrateStoredPresentationIdSet(MCP_PRESENTATION_READ_IDS_KEY, readPresentationIds),
+    ])
+    if (disposed || !isPanelActive() || seq !== presentationFetchSeq) return
+    let res = null
+    try {
+      res = await rpc('mcp.presentation.list', {}, { priority: 'foreground' })
+    } catch {
+      return
+    }
+    if (disposed || !isPanelActive() || seq !== presentationFetchSeq) return
+    const items = Array.isArray(res?.items) ? res.items : []
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i]
+      if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue
+      if (!MCP_PRESENTATION_ID_RE.test(item.id)) continue
+      if (
+        hasStoredPresentationId(MCP_PRESENTATION_CLOSED_IDS_KEY, closedPresentationIds, item.id) ||
+        hasStoredPresentationId(MCP_PRESENTATION_READ_IDS_KEY, readPresentationIds, item.id)
+      ) {
+        continue
+      }
+      latestPresentation = {
+        id: item.id,
+        connectionId: typeof item.connectionId === 'string' ? item.connectionId : '',
+        title: typeof item.title === 'string' ? item.title : '',
+        kind: typeof item.kind === 'string' ? item.kind : 'result',
+      }
+      const noticeEl = $('mcpPresentationNotice')
+      const titleEl = $('mcpPresentationTitle')
+      if (titleEl) {
+        titleEl.textContent = latestPresentation.title
+        titleEl.title = latestPresentation.title
+      }
+      if (noticeEl) {
+        noticeEl.dataset.presentationId = latestPresentation.id
+        noticeEl.hidden = false
+      }
+      return
+    }
   }
 
   return {
     bindEvents,
     hydrateStatus,
+    hydratePresentationNotice,
     openSettingsModal,
     closeSettingsModal,
     denyActiveApproval,

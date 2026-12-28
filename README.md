@@ -36,7 +36,7 @@
 - **Rich Data Grid & Table Inspector:** Smooth virtual scrolling for large tables, **staged inline edits** with SQL preview, **JSON & Value Inspector**, **transposed row view**, **live column aggregates** (sum, avg, min, max, count), pinned columns, cell wrapping, **conditional highlighting**, **Foreign Key jump (`Ctrl+Click`)**, and import/export (`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`).
 - **Visual Table Designer, ER Diagrams & Visual EXPLAIN:** Edit columns, indexes, and foreign keys with live migration SQL preview; explore interactive **ER Diagrams** (search, saved layouts, export to `SVG`, `PNG`, `Mermaid`, `DOT`); and inspect **Visual EXPLAIN Trees** with bottleneck badges and missing-index hints.
 - **Opt-In AI SQL Assistant:** Off by default. Connect OpenAI, Anthropic, Ollama, or Mistral (including separate models for completion and analysis) for **Inline Ghost Autocomplete (`Tab`)**, **inline statement edits (`Alt+\`)**, **`Fix with AI`**, and **AI Execution Plan Analysis**.
-- **Opt-In Local MCP Server (13 Tools × 12 Engines):** Off by default. Let local AI coding agents browse schemas and run queries under per-connection policies (**Blocked**, **Read-Only**, **Read & Write**) and interactive write approvals.
+- **Opt-In Local MCP Server (16 Tools × 12 Engines):** Off by default. Let local AI coding agents browse schemas and run queries under per-connection policies (**Blocked**, **Read-Only**, **Read & Write**) and interactive write approvals.
 - **Built for Everyday Workflows:** **Light & Dark themes**, live **Plugin Logs** viewer, **9 UI languages** (English, Vietnamese, Chinese, Japanese, Korean, Spanish, French, German, Portuguese + Auto), multi-hop SSH jump tunnels, TLS/mTLS, and OS keyring credential storage.
 
 ---
@@ -138,7 +138,7 @@ Oracle entries can use `connectString` in place of `host`, `port`, and `database
 
 ## Local MCP Server (Optional)
 
-Enable the built-in local MCP server to let local AI coding agents inspect schemas and run queries across all 12 built-in engines (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).
+Enable the built-in local MCP server to let local AI coding agents inspect schemas and run queries across all 12 built-in engines (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`).
 
 1. Open **Local MCP Settings** from the Side Panel settings menu or the Studio **`MCP`** status bar button, enable the server, and save.
 2. Set per-connection access (**Blocked**, **Read-Only**, or **Read & Write**) and generate a client token.
@@ -157,6 +157,8 @@ Enable the built-in local MCP server to let local AI coding agents inspect schem
   }
 }
 ```
+
+With `show_query_result`, `open_sql`, and `open_table`, an agent can show its work in Datanoa: a query result (up to 500 rows), SQL in a new console tab that only you can run, or a table with an optional filter. They follow the same connection access as `read_sql` and never write. Datanoa keeps the latest 20 in memory only; if Datanoa is not open, the agent asks you to open it.
 
 By default, every write operation requires your interactive approval inside Datanoa.
 

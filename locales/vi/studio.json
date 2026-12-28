@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Mẫu động",
   "studio.toolbar.templatesTitle": "Mẫu động (đoạn mã SQL)",
   "studio.cmd.liveTemplates": "Mẫu động...",
-  "studio.shortcuts.sqlLiveTemplate": "Mở rộng mẫu động hoặc chuyển giữa các điểm dừng"
+  "studio.shortcuts.sqlLiveTemplate": "Mở rộng mẫu động hoặc chuyển giữa các điểm dừng",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Tab AI chưa đọc",
+  "studio.mcpPresentation.openInSqlConsole": "Mở trong bảng điều khiển SQL",
+  "studio.mcpPresentation.readOnly": "Chỉ đọc",
+  "studio.mcpPresentation.firstNRowsOnly": "Chỉ {count} hàng đầu tiên",
+  "studio.mcpPresentation.queryError": "Lỗi truy vấn",
+  "studio.mcpPresentation.elapsedMs": "Mất {ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "Đã mở SQL trong tab bảng điều khiển mới",
+  "studio.mcpPresentation.otherConnTitle": "{title} · Kết nối: {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Cơ sở dữ liệu: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Đã mở bảng \"{table}\" từ AI"
 }

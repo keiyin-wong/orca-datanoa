@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Modèles",
   "studio.toolbar.templatesTitle": "Modèles dynamiques (extraits SQL)",
   "studio.cmd.liveTemplates": "Modèles dynamiques...",
-  "studio.shortcuts.sqlLiveTemplate": "Développer un modèle dynamique ou passer d'un marqueur à l'autre"
+  "studio.shortcuts.sqlLiveTemplate": "Développer un modèle dynamique ou passer d'un marqueur à l'autre",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Onglet IA non lu",
+  "studio.mcpPresentation.openInSqlConsole": "Ouvrir dans la console SQL",
+  "studio.mcpPresentation.readOnly": "Lecture seule",
+  "studio.mcpPresentation.firstNRowsOnly": "Uniquement les {count} premières lignes",
+  "studio.mcpPresentation.queryError": "Erreur de requête",
+  "studio.mcpPresentation.elapsedMs": "{ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "SQL ouvert dans un nouvel onglet de console",
+  "studio.mcpPresentation.otherConnTitle": "{title} — {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Base de données : {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Table « {table} » ouverte depuis l'IA"
 }

@@ -697,6 +697,41 @@ export function gateReadSql(
   return { ...statement, statementKind }
 }
 
+const filterClauseWords = new Set(
+  'SELECT UNION INTERSECT EXCEPT MINUS GROUP HAVING ORDER LIMIT OFFSET FETCH FOR'.split(' '),
+)
+/** Words before `(` in a filter: operators, clauses, sized types, and built-ins that only compute a value. */
+const filterCallWords = new Set(
+  ('AND OR NOT IN IS EXISTS ANY ALL SOME BETWEEN LIKE ILIKE RLIKE REGEXP SELECT DISTINCT FROM JOIN ON WHERE BY ' +
+   'HAVING CASE WHEN THEN ELSE OVER VALUES UNION INTERSECT EXCEPT AS ' +
+   'CHAR VARCHAR NCHAR NVARCHAR VARCHAR2 NVARCHAR2 DECIMAL NUMERIC NUMBER FLOAT DATETIME2 BINARY VARBINARY ' +
+   'LOWER UPPER TRIM LTRIM RTRIM BTRIM LENGTH CHAR_LENGTH CHARACTER_LENGTH LEN OCTET_LENGTH SUBSTR SUBSTRING LEFT RIGHT ' +
+   'REPLACE CONCAT CONCAT_WS INSTR POSITION LOCATE CHARINDEX STRPOS STARTS_WITH COALESCE NULLIF IFNULL ISNULL NVL NVL2 ' +
+   'IIF IF ABS ROUND CEIL CEILING FLOOR TRUNC MOD POWER SQRT SIGN GREATEST LEAST COUNT SUM MIN MAX AVG ' +
+   'CAST CONVERT TRY_CAST TRY_CONVERT TO_CHAR TO_DATE TO_TIMESTAMP TO_NUMBER TODATE TODATETIME TOSTRING ' +
+   'DATE TIME DATETIME TIMESTAMP DATE_TRUNC DATE_PART EXTRACT DATE_FORMAT STR_TO_DATE STRFTIME JULIANDAY ' +
+   'DATEADD DATEDIFF DATE_ADD DATE_SUB TIMESTAMPADD TIMESTAMPDIFF ADD_MONTHS LAST_DAY MONTHS_BETWEEN ' +
+   'YEAR QUARTER MONTH WEEK DAY HOUR MINUTE SECOND NOW TODAY YESTERDAY CURDATE CURTIME CURRENT_DATE CURRENT_TIMESTAMP ' +
+   'GETDATE GETUTCDATE SYSDATETIME SYSUTCDATETIME UNIX_TIMESTAMP FROM_UNIXTIME ' +
+   'JSON_EXTRACT JSON_UNQUOTE JSON_VALUE JSON_CONTAINS').split(' '),
+)
+
+/**
+ * Extra check for a table filter that Datanoa's own grid runs. The grid has no read-only
+ * transaction around it as read_sql has, so a call to a function that may write is refused.
+ */
+export function gateTableFilter(where: string, dialect: McpSqlDialect): Failure | { ok: true } {
+  const tokens = inspectStatement(where, dialect)
+  if (tokens.some((token, i) => token.depth === 0 && !isQualifiedMember(tokens, i) &&
+    filterClauseWords.has(wordAt(tokens, i) ?? ''))) {
+    return blocked('A table filter is one condition, without further clauses')
+  }
+  const restricted = tokens.some((token, i) => (token.kind === 'word' || token.kind === 'identifier') &&
+    isSymbol(tokens[i + 1], '(') &&
+    (token.kind === 'identifier' || isSymbol(tokens[i - 1], '.') || !filterCallWords.has(token.value)))
+  return restricted ? blocked('Only common built-in functions are allowed in a table filter') : { ok: true }
+}
+
 function isFkReferentialAction(tokens: Token[], i: number): boolean {
   const next = wordAt(tokens, i + 1)
   if (next === 'CASCADE') return true

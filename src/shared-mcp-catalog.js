@@ -73,6 +73,27 @@ export const MCP_TOOL_CATALOG = Object.freeze([
     descKey: 'shared.mcp.tool.readSql',
   }),
   Object.freeze({
+    name: 'show_query_result',
+    category: 'read',
+    mode: 'read',
+    requiresApproval: false,
+    descKey: 'shared.mcp.tool.showQueryResult',
+  }),
+  Object.freeze({
+    name: 'open_sql',
+    category: 'read',
+    mode: 'read',
+    requiresApproval: false,
+    descKey: 'shared.mcp.tool.openSql',
+  }),
+  Object.freeze({
+    name: 'open_table',
+    category: 'read',
+    mode: 'read',
+    requiresApproval: false,
+    descKey: 'shared.mcp.tool.openTable',
+  }),
+  Object.freeze({
     name: 'write_sql',
     category: 'write',
     mode: 'write',

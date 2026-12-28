@@ -2,7 +2,14 @@
 // Pure state manager for Phase 2: Multi-Tab SQL Console
 // Zero-DOM, zero-dependency, manages independent SQL docs, cursors, and multi-result sets
 
-import type { AiExplainAnalysisResult, AiFixQueryResult, ColumnInfo, QueryResult } from '../protocol.js'
+import type {
+  AiExplainAnalysisResult,
+  AiFixQueryResult,
+  ColumnInfo,
+  McpPresentation,
+  McpPresentationKind,
+  QueryResult,
+} from '../protocol.js'
 import { t } from '../shared-i18n.js'
 import type { GridRuntimeSnapshot } from './grid.js'
 
@@ -67,6 +74,16 @@ export interface ResultSetTabRuntimeState {
   aiFixError?: string | null
 }
 
+export interface McpTabMeta {
+  presentationId: string
+  kind: McpPresentationKind
+  connectionId: string
+  database?: string
+  unread: boolean
+  /** Full presentation payload kept in memory only, never persisted to disk. */
+  presentation?: McpPresentation
+}
+
 export interface SqlConsoleTabState {
   id: string
   title: string
@@ -79,6 +96,7 @@ export interface SqlConsoleTabState {
   executedConnectionId?: string
   resultStates?: Record<number, ResultSetTabRuntimeState>
   lastAccessedAt?: number
+  mcpMeta?: McpTabMeta
 }
 
 export interface PersistedConsoleTabsState {
@@ -211,6 +229,41 @@ export class ConsoleTabsManager {
     return newTab
   }
 
+  /**
+   * Adds an AI (MCP) presentation tab in the background without switching the active tab.
+   */
+  addBackgroundTab(options: {
+    title: string
+    sql?: string
+    mcpMeta: McpTabMeta
+  }): SqlConsoleTabState {
+    const finalTitle = options.title.trim() || this.generateNextDefaultTitle()
+    const newTab: SqlConsoleTabState = {
+      id: generateTabId(),
+      title: finalTitle,
+      sql: typeof options.sql === 'string' ? options.sql : '',
+      activeResultSetIndex: 0,
+      mcpMeta: { ...options.mcpMeta },
+    }
+    this.tabs.push(newTab)
+    return newTab
+  }
+
+  findTabByPresentationId(presentationId: string): SqlConsoleTabState | undefined {
+    return this.tabs.find((tab) => tab.mcpMeta?.presentationId === presentationId)
+  }
+
+  hasMcpTabs(): boolean {
+    return this.tabs.some((tab) => Boolean(tab.mcpMeta))
+  }
+
+  markTabRead(tabId: string): boolean {
+    const tab = this.tabs.find((item) => item.id === tabId)
+    if (!tab?.mcpMeta || !tab.mcpMeta.unread) return false
+    tab.mcpMeta.unread = false
+    return true
+  }
+
   private accessClock = 1
 
   private touchTab(tab: SqlConsoleTabState): void {
@@ -284,6 +337,7 @@ export class ConsoleTabsManager {
       onlyTab.executedSql = ''
       onlyTab.executedConnectionId = undefined
       onlyTab.resultStates = {}
+      onlyTab.mcpMeta = undefined
       return true
     }
 
@@ -430,21 +484,35 @@ export class ConsoleTabsManager {
 
   /**
    * Serializes console tabs for storage persistence (bounded at 20 tabs, caps SQL length).
+   * AI (MCP) presentation tabs are kept in memory only and never persisted to disk.
    */
   toPersistedState(): PersistedConsoleTabsState {
-    let selectedTabs = this.tabs.slice(0, MAX_PERSISTED_TABS)
-    if (!selectedTabs.some((t) => t.id === this.activeTabId)) {
-      const active = this.tabs.find((t) => t.id === this.activeTabId)
-      if (active) {
-        selectedTabs = [...selectedTabs.slice(0, MAX_PERSISTED_TABS - 1), active]
+    const userTabs = this.tabs.filter((tab) => !tab.mcpMeta)
+    if (userTabs.length === 0) {
+      const fallbackId = generateTabId()
+      return {
+        activeTabId: fallbackId,
+        tabs: [
+          {
+            id: fallbackId,
+            title: t('studio.tabs.defaultTitle', { n: 1 }),
+            sql: '',
+          },
+        ],
       }
     }
+    let selectedTabs = userTabs.slice(0, MAX_PERSISTED_TABS)
+    const activeUserTab = userTabs.find((tab) => tab.id === this.activeTabId)
+    if (activeUserTab && !selectedTabs.some((tab) => tab.id === activeUserTab.id)) {
+      selectedTabs = [...selectedTabs.slice(0, MAX_PERSISTED_TABS - 1), activeUserTab]
+    }
+    const persistedActiveId = activeUserTab ? activeUserTab.id : selectedTabs[0].id
     return {
-      activeTabId: this.activeTabId,
-      tabs: selectedTabs.map((t) => ({
-        id: t.id,
-        title: t.title,
-        sql: t.sql.slice(0, MAX_PERSISTED_SQL_LENGTH),
+      activeTabId: persistedActiveId,
+      tabs: selectedTabs.map((tab) => ({
+        id: tab.id,
+        title: tab.title,
+        sql: tab.sql.slice(0, MAX_PERSISTED_SQL_LENGTH),
       })),
     }
   }

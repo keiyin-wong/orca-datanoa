@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { usesJumpServerLogin, type ConnectionProfile, type SchemaObjectKind } from '../../protocol'
-import { buildBrowseTableQuery, buildCountRowsQuery, type McpBrowseOrder } from './browse-builder'
+import { buildBrowseTableQuery, buildCountRowsQuery, checkTableFilter, type McpBrowseOrder } from './browse-builder'
 import { McpNoSqlError, validateMcpNoSql, type McpNoSqlOperation } from './nosql-executor'
+import type { McpPresentationDraft } from './presentations'
 import { gateReadSql, gateWriteSql, type McpSqlDialect } from './statement-gate'
 import { McpToolError, type McpTool } from './transport'
 
@@ -20,7 +21,7 @@ export type McpDatabaseOperation =
   | { kind: 'writeSql'; database?: string; sql: string; timeoutMs?: number }
   | { kind: 'nosql'; operation: McpNoSqlOperation }
 
-interface ToolOperation {
+export interface ToolOperation {
   operation: McpDatabaseOperation
   preview: string
   mode: 'read' | 'write'
@@ -35,6 +36,8 @@ const MAX_METADATA_LENGTH = 256
 const MAX_SQL_BYTES = 100 * 1024
 const MAX_TIMEOUT_MS = 60_000
 const BROWSE_MAX_ROWS = 1000
+const PRESENTED_MAX_ROWS = 500
+const MAX_TITLE_LENGTH = 120
 const ID = /^[A-Za-z0-9_-]{1,128}$/
 const METADATA_NAME = /^[^\u0000-\u001f\u007f]{1,256}$/u
 const OBJECT_TYPES = ['table', 'view', 'materialized_view', 'function', 'procedure', 'trigger', 'sequence', 'type'] as const
@@ -50,6 +53,7 @@ const schemaProperties = { ...databaseProperties, schema: identifierProperty }
 const objectTypeProperty = { type: 'string', enum: OBJECT_TYPES }
 const objectProperties = { ...schemaProperties, name: identifierProperty, objectType: objectTypeProperty }
 const sqlProperties = { ...databaseProperties, sql: { type: 'string', maxLength: MAX_SQL_BYTES } }
+const titleProperty = { type: 'string', minLength: 1, maxLength: MAX_TITLE_LENGTH, description: 'Short tab title the user will see.' }
 const timeoutMsProperty = { type: 'integer', minimum: 1, maximum: MAX_TIMEOUT_MS }
 const tableProperties = {
   ...schemaProperties, table: identifierProperty, where: { type: 'string', maxLength: MAX_SQL_BYTES },
@@ -141,9 +145,18 @@ export function buildMcpToolDefinitions(): readonly McpTool[] {
     tool('explain_query', 'Inspect the plan for one read-only SQL statement.', {
       ...sqlProperties, analyze: { type: 'boolean', default: false },
     }, ['connectionId', 'sql']),
-    tool('read_sql', 'Run one read-only SQL statement.', {
+    tool('read_sql', 'Run one read-only SQL statement and return the rows to you only. Use it when only you need the data; when the user wants to see it, use show_query_result.', {
       ...sqlProperties, maxRows: cursorProperties.limit, timeoutMs: timeoutMsProperty,
     }, ['connectionId', 'sql']),
+    tool('show_query_result', 'Run one read-only SQL statement and show the result to the user in Datanoa. Use it when the user wants to see the data; use read_sql when only you need it. You get the same rows as from read_sql (maxRows); the user may see up to ' + PRESENTED_MAX_ROWS + '. A failed query is shown with its error.', {
+      ...sqlProperties, title: titleProperty, maxRows: cursorProperties.limit,
+    }, ['connectionId', 'sql', 'title']),
+    tool('open_sql', 'Put SQL in a new console tab in Datanoa for the user to review, edit and run. Datanoa never runs it for you, and returns no rows.', {
+      ...sqlProperties, title: titleProperty,
+    }, ['connectionId', 'sql', 'title']),
+    tool('open_table', 'Open a table in Datanoa for the user to browse, with an optional filter and sort order. Returns no rows; use browse_table when you need them. where is one condition using common built-in functions only; orderBy is a list of columns, each with optional ASC or DESC.', {
+      ...schemaProperties, name: identifierProperty, where: tableProperties.where, orderBy: { type: 'string', maxLength: MAX_SQL_BYTES },
+    }, ['connectionId', 'name']),
     tool('write_sql', 'Execute one SQL mutation. Requires interactive approval in Datanoa by default unless the user explicitly enabled Auto-approve write operations.', {
       ...sqlProperties, timeoutMs: timeoutMsProperty,
     }, ['connectionId', 'sql'], false),
@@ -236,6 +249,16 @@ function optionalSql(value: unknown): string | undefined {
   return value
 }
 
+function presentationTitle(value: unknown): string {
+  // Control and text-direction characters could make a tab title read as something else
+  const title = typeof value === 'string'
+    ? value.replace(/[\p{Cc}\p{Zl}\p{Zp}\u200e\u200f\u202a-\u202e\u2066-\u2069]+/gu, ' ').trim() : ''
+  if (!title || title.length > MAX_TITLE_LENGTH) {
+    throw new McpToolError('INVALID_PARAMS', 'A title of 1 to ' + MAX_TITLE_LENGTH + ' characters is required')
+  }
+  return title
+}
+
 function browseOrder(value: unknown): string | McpBrowseOrder[] | undefined {
   if (value === undefined || typeof value === 'string') return optionalSql(value)
   if (!Array.isArray(value) || value.length > PAGE_MAX) throw new McpToolError('INVALID_PARAMS', 'Invalid sort columns')
@@ -253,6 +276,20 @@ function getSqlDialect(driver: ConnectionProfile['driver']): McpSqlDialect {
     case 'postgres': case 'cockroachdb': case 'mysql': case 'mariadb': case 'mssql':
     case 'oracle': case 'clickhouse': case 'sqlite': case 'libsql': case 'd1': return driver
     default: throw new McpToolError('unsupported_engine')
+  }
+}
+
+const crossDatabaseDrivers = new Set(['mysql', 'mariadb', 'clickhouse', 'mssql'])
+
+/** Drivers without cross-database queries only accept the connection's own database. */
+export function checkMcpDatabase(profile: ConnectionProfile, database: string | undefined): void {
+  if (database === undefined || crossDatabaseDrivers.has(profile.driver)) return
+  const own = profile.driver === 'd1'
+    ? [profile.database, profile.d1DatabaseId, ...(profile.database || profile.d1DatabaseId ? [] : ['default'])]
+    : profile.driver === 'libsql' ? [profile.database.trim() || 'main']
+      : profile.driver === 'sqlite' ? ['main', profile.database] : [profile.database]
+  if (!own.includes(database)) {
+    throw new McpToolError('INVALID_PARAMS', 'Select the connection database for this adapter')
   }
 }
 
@@ -304,9 +341,46 @@ function buildSqlOperation(
     if (checked.statementKind === 'EXPLAIN') throw new McpToolError('INVALID_SQL', 'Provide the SQL statement to explain')
     return { operation: { kind: 'explain', database, sql: checked.sql, analyze: args.analyze === true }, preview: checked.sql, mode: 'read' }
   }
-  const maxRows = optionalNumber(args.maxRows, 1, PAGE_MAX) ?? PAGE_DEFAULT
+  const maxRows = agentRowLimit(args)
   const timeoutMs = optionalNumber(args.timeoutMs, 1, MAX_TIMEOUT_MS)
   return { operation: { kind: 'readSql', database, sql: checked.sql, maxRows, timeoutMs }, preview: name, mode: 'read' }
+}
+
+function agentRowLimit(args: Record<string, unknown>): number {
+  return optionalNumber(args.maxRows, 1, PAGE_MAX) ?? PAGE_DEFAULT
+}
+
+/** read_sql with more rows for the page; `agentRows` is what read_sql would have returned. */
+export function buildShownQuery(profile: ConnectionProfile, args: Record<string, unknown>) {
+  const title = presentationTitle(args.title)
+  const agentRows = agentRowLimit(args)
+  const database = optionalName(args.database)
+  const built = buildSqlOperation(profile, 'read_sql', args, database)
+  if (built.operation.kind !== 'readSql') throw new McpToolError('INVALID_PARAMS')
+  const { sql } = built.operation
+  const draft = { kind: 'result', connectionId: profile.id, title, sql, ...(database ? { database } : {}) } as const
+  return { built: { ...built, operation: { ...built.operation, maxRows: PRESENTED_MAX_ROWS } }, agentRows, draft }
+}
+
+/** SQL or a table for the user to open. Nothing here reaches the database. */
+export function buildOpenedDraft(
+  profile: ConnectionProfile, name: 'open_sql' | 'open_table', args: Record<string, unknown>,
+): McpPresentationDraft {
+  const dialect = getSqlDialect(profile.driver)
+  const database = optionalName(args.database)
+  checkMcpDatabase(profile, database)
+  const common = { connectionId: profile.id, ...(database ? { database } : {}) }
+  if (name === 'open_sql') {
+    const sql = optionalSql(args.sql)
+    if (!sql?.trim() || sql.includes('\0')) throw new McpToolError('INVALID_PARAMS', 'SQL text is required')
+    return { ...common, kind: 'sql', title: presentationTitle(args.title), sql }
+  }
+  const table = metadataName(args.name)
+  const schema = optionalName(args.schema)
+  const filter = checkTableFilter({
+    dialect, database, schema, table, where: optionalSql(args.where), orderBy: optionalSql(args.orderBy),
+  })
+  return { ...common, kind: 'table', title: presentationTitle(table.slice(0, MAX_TITLE_LENGTH)), name: table, ...(schema ? { schema } : {}), ...filter }
 }
 
 function buildTableOperation(

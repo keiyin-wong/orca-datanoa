@@ -1021,6 +1021,7 @@ export async function openStudioDocumentInOrca(
     viewMode?: StudioViewMode
     action?: 'import'
     workspaceId?: string
+    presentationId?: string
   },
   sessionManager?: SessionManager,
   intentStore?: StudioOpenIntentStore,
@@ -1326,6 +1327,11 @@ export async function openStudioDocumentInOrca(
 
     const validViewMode = normalizeStudioViewMode(options?.viewMode)
     const studioAction = options?.action === 'import' ? 'import' : undefined
+    // An unusable id is ignored: Studio opens normally
+    const presentationId =
+      typeof options?.presentationId === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(options.presentationId)
+        ? options.presentationId
+        : undefined
     const navToken = randomUUID()
     const folderIdentity = target.kind === 'folder' ? folderWorkspaceIdentity(target.id) : ''
     const hasUniqueFolderIdentity = Boolean(
@@ -1385,6 +1391,7 @@ export async function openStudioDocumentInOrca(
               schema: resolvedSchema || null,
               ...(validViewMode ? { viewMode: validViewMode } : {}),
               ...(studioAction ? { action: studioAction } : {}),
+              ...(presentationId ? { presentationId } : {}),
               navToken,
               workspaceId: target.id,
               docPath: safeLivePath,
@@ -1461,6 +1468,28 @@ export async function openStudioDocumentInOrca(
               workspaceId: target.id,
               path: safeTargetPath,
             })
+            if (presentationId) {
+              const intent: StudioOpenIntent = {
+                connectionId: existingSameTarget.connectionId,
+                table: null,
+                schema: null,
+                presentationId,
+                navToken,
+                workspaceId: target.id,
+                docPath: safeTargetPath,
+                documentKey: existingSameTarget.documentKey,
+                sequence: intentSequence,
+              }
+              intentStore?.record(intent, hasUniqueFolderIdentity ? folderIdentity : undefined)
+              const current = intentStore?.current(target.id, safeTargetPath)
+              if (!intentStore || current?.navToken === navToken) {
+                try {
+                  orca.panels?.post?.('studio.opened', intent)
+                } catch {
+                  // Optional event bus
+                }
+              }
+            }
             return {
               ok: true,
               path: safeTargetPath,
@@ -1642,6 +1671,7 @@ export async function openStudioDocumentInOrca(
       schema: resolvedSchema || null,
       ...(validViewMode ? { viewMode: validViewMode } : {}),
       ...(studioAction ? { action: studioAction } : {}),
+      ...(presentationId ? { presentationId } : {}),
       navToken,
       workspaceId: target.id,
       docPath: relPath,

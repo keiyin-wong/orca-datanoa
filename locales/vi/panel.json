@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "Máy chủ & Endpoint",
   "panel.mcp.endpointCopied": "Đã sao chép endpoint vào clipboard.",
   "panel.mcp.guideTitle": "Cấu hình nhanh cho client (JSON) & Công cụ",
-  "panel.mcp.guideSummary": "13 công cụ",
+  "panel.mcp.guideSummary": "16 công cụ",
   "panel.mcp.snippetLabel": "Cấu hình MCP client (mcpServers)",
   "panel.mcp.copyJsonBtn": "Sao chép JSON",
   "panel.mcp.configCopied": "Đã sao chép cấu hình JSON vào clipboard.",
-  "panel.mcp.guideToolsRule": "Cung cấp 13 công cụ: liệt kê kết nối & schema, duyệt bảng, đếm dòng, EXPLAIN, đọc/ghi SQL và thao tác đọc/ghi có cấu trúc cho MongoDB/Redis.",
+  "panel.mcp.guideToolsRule": "Cung cấp 16 công cụ: liệt kê kết nối & schema, duyệt bảng, đếm dòng, EXPLAIN, đọc/ghi SQL, hiển thị kết quả, SQL và bảng trong Datanoa, và thao tác đọc/ghi có cấu trúc cho MongoDB/Redis.",
   "panel.mcp.guideApprovalRule": "Mặc định, thao tác ghi yêu cầu phê duyệt trực tiếp trên Side Panel hoặc Studio toàn màn hình (chờ 45 giây; từ chối hoặc hết hạn kích hoạt khóa tạm 60 giây). Tự động phê duyệt tắt theo mặc định.",
   "panel.mcp.guideEligibilityRule": "Hỗ trợ 12 engine tích hợp trên kết nối global đã lưu không ghim Workspace Scope, không SSH tunnel hoặc tùy chọn tùy chỉnh.",
   "panel.mcp.profilesCaption": "Thiết lập quyền cho từng kết nối trước khi gán kết nối đó cho MCP client.",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "Thêm ngay kết nối mới này vào các Local MCP client hiện có. Bạn có thể bỏ qua và cập nhật client sau trong cài đặt Local MCP.",
   "panel.mcp.connMcpIneligibleHint": "Cấu hình kết nối này không đủ điều kiện cho Local MCP ({reason}).",
   "panel.mcp.connMcpAddedNotice": "Đã lưu kết nối và thêm vào {count} MCP client.",
-  "panel.mcp.connMcpAddPartialWarn": "Đã lưu kết nối nhưng không thể cập nhật quyền truy cập Local MCP client. Bạn có thể cập nhật trong cài đặt Local MCP."
+  "panel.mcp.connMcpAddPartialWarn": "Đã lưu kết nối nhưng không thể cập nhật quyền truy cập Local MCP client. Bạn có thể cập nhật trong cài đặt Local MCP.",
+  "panel.mcp.presentationReady": "Kết quả AI đã sẵn sàng",
+  "panel.mcp.presentationOpenTitle": "Mở kết quả AI trong Studio"
 }

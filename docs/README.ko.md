@@ -36,7 +36,7 @@
 - **강력한 데이터 그리드 & 테이블 인스펙터:** 대용량 테이블을 위한 부드러운 가상 스크롤, SQL 미리보기가 포함된 **스테이징 인라인 편집**, **JSON & 값 인스펙터**, **전치 행 보기**, **실시간 열 집계**(sum, avg, min, max, count), 열 고정, 셀 줄바꿈, **조건부 강조 표시**, **외래 키 점프(`Ctrl+Click`)**, 가져오기/내보내기(`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`)를 제공합니다.
 - **비주얼 테이블 디자이너, ER 다이어그램 & Visual EXPLAIN:** 컬럼, 인덱스, 외래 키를 편집하면서 마이그레이션 SQL을 실시간으로 미리 보고, 검색·레이아웃 저장·`SVG`/`PNG`/`Mermaid`/`DOT` 내보내기를 지원하는 인터랙티브 **ER 다이어그램**과 병목 배지 및 누락 인덱스 힌트가 표시되는 **Visual EXPLAIN 트리**를 탐색할 수 있습니다.
 - **옵트인 AI SQL 어시스턴트:** 기본값은 꺼짐입니다. OpenAI, Anthropic, Ollama 또는 Mistral에 연결(자동 완성과 분석용 모델 분리 설정 가능)하여 **인라인 고스트 자동 완성(`Tab`)**, **인라인 쿼리 편집(`Alt+\`)**, **`Fix with AI`**, **AI 실행 계획 분석**을 사용할 수 있습니다.
-- **옵트인 로컬 MCP 서버(13개 도구 × 12개 엔진):** 기본값은 꺼짐입니다. 연결별 접근 정책(**Blocked**, **Read-Only**, **Read & Write**)과 대화형 쓰기 승인 아래 로컬 AI 코딩 에이전트가 스키마를 탐색하고 쿼리를 실행할 수 있습니다.
+- **옵트인 로컬 MCP 서버(16개 도구 × 12개 엔진):** 기본값은 꺼짐입니다. 연결별 접근 정책(**Blocked**, **Read-Only**, **Read & Write**)과 대화형 쓰기 승인 아래 로컬 AI 코딩 에이전트가 스키마를 탐색하고 쿼리를 실행할 수 있습니다.
 - **일상 워크플로우에 맞춘 설계:** **라이트 & 다크 테마**, 실시간 **Plugin Logs** 뷰어, **9개 UI 언어**(영어, 베트남어, 중국어, 일본어, 한국어, 스페인어, 프랑스어, 독일어, 포르투갈어 + 자동), 멀티홉 SSH 점프 터널, TLS/mTLS, OS 키링 자격 증명 저장을 지원합니다.
 
 ---
@@ -106,7 +106,7 @@
 
 ## 로컬 MCP 서버 (선택 사항)
 
-내장 로컬 MCP 서버를 활성화하면 로컬 AI 코딩 에이전트가 12개 내장 엔진 전체에서 스키마를 조회하고 쿼리를 실행할 수 있습니다(`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).
+내장 로컬 MCP 서버를 활성화하면 로컬 AI 코딩 에이전트가 12개 내장 엔진 전체에서 스키마를 조회하고 쿼리를 실행할 수 있습니다(`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`).
 
 1. 사이드 패널 설정 메뉴 또는 Studio 상태 표시줄의 **`MCP`** 버튼에서 **Local MCP Settings**를 열고 서버를 활성화한 뒤 저장하세요.
 2. 연결별 접근 권한(**Blocked**, **Read-Only** 또는 **Read & Write**)을 설정하고 클라이언트 토큰을 생성하세요.
@@ -125,6 +125,8 @@
   }
 }
 ```
+
+`show_query_result`, `open_sql`, `open_table`을 사용하면 에이전트가 작업 내용을 Datanoa에 표시할 수 있습니다. 쿼리 결과(최대 500행), 사용자만 실행할 수 있는 새 콘솔 탭의 SQL, 또는 선택적 필터가 적용된 테이블입니다. 연결 접근 권한은 `read_sql`과 같으며 절대 쓰지 않습니다. Datanoa는 최근 20개를 메모리에만 보관하며, Datanoa가 열려 있지 않으면 에이전트가 열어 달라고 요청합니다.
 
 기본적으로 모든 쓰기 작업은 Datanoa 내에서 사용자의 대화형 승인이 필요합니다.
 

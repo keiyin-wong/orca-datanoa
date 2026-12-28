@@ -294,19 +294,20 @@ datanoa/
 │       ├── session-manager.ts            # Connection profile storage, lazy driver loader & secrets vault manager
 │       ├── discovery.ts                  # Bounded .env parser & async BFS SQLite scanner
 │       ├── docker-compose-discovery.ts   # Hybrid Docker CLI & static Compose YAML discovery parser
-│       └── mcp/                          # Opt-in Local MCP Streamable HTTP Server (13 tools across 12 engines)
+│       └── mcp/                          # Opt-in Local MCP Streamable HTTP Server (16 tools across 12 engines)
 │           ├── access.ts                 # MCP settings/policy/client token hashing & access grant store
 │           ├── browse-builder.ts         # Dialect-safe parameterized table browse & count query builder
 │           ├── controller.ts             # MCP lifecycle, RPC handlers, interactive approval queue & cooldowns
 │           ├── database.ts               # Isolated MCP database session opener & policy enforcement
 │           ├── nosql-executor.ts         # Scoped MongoDB & Redis structured read/write executor
 │           ├── peer-owner.ts             # Loopback OS peer identity verifier (Windows SID / POSIX UID)
+│           ├── presentations.ts          # In-memory store of what agents asked Datanoa to show
 │           ├── result.ts                 # Bounded MCP result formatter & 64 KiB cell/binary truncation
 │           ├── sql-executor.ts           # Multi-engine read-only & guarded-write SQL executor
 │           ├── sqlite-executor.ts        # Isolated SQLite worker executor with authorizer & read-only open
 │           ├── sqlite-thread.ts          # Worker-thread runner for isolated MCP SQLite queries
 │           ├── statement-gate.ts         # Single-statement lexer gate & destructive-SQL classifier
-│           ├── tools.ts                  # 13 MCP tool schemas, input validators & dispatcher
+│           ├── tools.ts                  # 16 MCP tool schemas, input validators & dispatcher
 │           └── transport.ts              # Loopback HTTP transport (Host/Origin/peer/rate-limit guards)
 ├── tests/                                # Local gitignored Vitest unit, property-based & E2E suites (excluded from release payload)
 └── vitest.config.ts                      # Local gitignored Vitest & v8 coverage configuration

@@ -67,7 +67,7 @@ import {
   readCoalescedOrcaSettings,
 } from '../shared-rpc-scheduler.js'
 import { openSharedJumpServerModal } from '../shared-jumpserver-ui.js'
-import { getLocale, onLocaleChange, setLocale, t, tp } from '../shared-i18n.js'
+import { formatNumber, getLocale, onLocaleChange, setLocale, t, tp } from '../shared-i18n.js'
 import { localizeConnectionCredentialError } from '../shared-connection-credential.js'
 import {
   closeActiveSharedLanguagePicker,
@@ -313,6 +313,8 @@ import {
   type ConnectionProfile,
   type DatabaseDriverType,
   type LiveTemplateEntry,
+  type McpPresentation,
+  type McpPresentationSummary,
   type PluginRequests,
   type QueryResult,
   type QueryResultSet,
@@ -363,6 +365,18 @@ import {
   type SharedLiveTemplatesModalHandle,
 } from '../shared-live-templates-ui.js'
 import { DEFAULT_RPC_TIMEOUT_MS } from '../shared-constants.js'
+import {
+  MCP_PRESENTATION_CLOSED_IDS_STORAGE_KEY,
+  MCP_PRESENTATION_READ_IDS_STORAGE_KEY,
+  McpResultPanelController,
+  hasStoredMcpPresentationId,
+  hydrateStoredMcpPresentationIdSet,
+  isValidMcpPresentationId,
+  readActiveMcpPresentationId,
+  recordStoredMcpPresentationId,
+  writeActiveMcpPresentationId,
+  type McpResultPresentation,
+} from './mcp-presentations.js'
 
 function extractFailedStatementMetaFromError(err: unknown): {
   failedStatementIndex: number | null
@@ -700,6 +714,19 @@ export class DatanoaStudioEditor {
   private readonly txToolbar: TransactionToolbarController
   private readonly valueInspector: ValueInspectorController
   private readonly queryHistoryDrawer: QueryHistoryDrawerController
+  private readonly aiResultPanel: McpResultPanelController
+  private activeAiResultPresentation: McpResultPresentation | null = null
+  private readonly closedMcpPresentationIds = new Set<string>()
+  private readonly readMcpPresentationIds = new Set<string>()
+  private pendingOpenPresentationId: string | null = null
+  private mcpPresentationOpenSeq = 0
+  private pendingMcpTableTarget: {
+    connectionId: string
+    table: string
+    schema?: string
+    where?: string
+    orderBy?: string
+  } | null = null
   private refreshBtn: HTMLButtonElement | null = null
   private historyDrawerEl: HTMLDivElement | null = null
   private historySearchEl: HTMLInputElement | null = null
@@ -1170,6 +1197,11 @@ export class DatanoaStudioEditor {
       requestPlugin: (method, payload, options) => this.requestPlugin(method, payload, options),
       updateStatus: (stateText) => this.updateStatus(stateText),
     })
+    this.aiResultPanel = new McpResultPanelController({
+      onOpenInSqlConsole: (entry) => {
+        this.openAiResultSqlInConsole(entry)
+      },
+    })
     this.injectStyles()
     this.syncInitialThemeFromHost()
     this.buildDOM()
@@ -1401,8 +1433,18 @@ export class DatanoaStudioEditor {
         saved.consoleTabs.tabs.length > 0 &&
         !this.documentSession
       ) {
+        const existingMcpTabs = this.consoleTabs.getTabs().filter((tab) => Boolean(tab.mcpMeta))
         this.hasRestoredSqlState = true
         this.consoleTabs = new ConsoleTabsManager(saved.consoleTabs)
+        for (const mcpTab of existingMcpTabs) {
+          if (mcpTab.mcpMeta && !this.consoleTabs.findTabByPresentationId(mcpTab.mcpMeta.presentationId)) {
+            this.consoleTabs.addBackgroundTab({
+              title: mcpTab.title,
+              sql: mcpTab.sql,
+              mcpMeta: mcpTab.mcpMeta,
+            })
+          }
+        }
         const savedTab = this.consoleTabs.getActiveTab()
         this.suppressDocSync = true
         try {
@@ -1956,6 +1998,11 @@ export class DatanoaStudioEditor {
       this.suppressOneShotPersistViewMode && this.activeViewMode === 'er'
         ? readLocalStudioViewState()?.activeViewMode || 'split'
         : this.activeViewMode
+    const activeTabForPersist = this.consoleTabs.getActiveTab()
+    const persistedTabs = this.consoleTabs.toPersistedState()
+    const persistedSqlDraft = activeTabForPersist.mcpMeta
+      ? (persistedTabs.tabs.find((tab) => tab.id === persistedTabs.activeTabId)?.sql ?? '')
+      : (this.sqlConsole?.getText() || '')
     const snapshot: StudioPersistedViewState = {
       updatedAt: Date.now(),
       activeViewMode: persistedMode,
@@ -1975,8 +2022,8 @@ export class DatanoaStudioEditor {
       gridViewLayout: this.gridViewLayout,
       sidebarCollapsed: this.sidebarCollapsed,
       customSqlPanePx: this.customSqlPanePx,
-      sqlDraft: this.sqlConsole?.getText() || '',
-      consoleTabs: this.consoleTabs.toPersistedState(),
+      sqlDraft: persistedSqlDraft,
+      consoleTabs: persistedTabs,
       columnConfigByTable: this.columnConfigByTable,
       scrollState: (() => {
         const gridScrollEl = this.gridAreaEl?.querySelector('.datanoa-grid-container')
@@ -2300,7 +2347,8 @@ export class DatanoaStudioEditor {
     const dom = createStudioDomTree(
       this.pageSize,
       (parent) => this.buildTransactionToolbar(parent),
-      valueInspectorEl
+      valueInspectorEl,
+      this.aiResultPanel.element
     )
 
     this.refreshDomStaticLabels = dom.refreshStaticLabels
@@ -2438,6 +2486,10 @@ export class DatanoaStudioEditor {
       this.pendingDocConnectionId = null
       this.pendingDocTable = null
       this.pendingDocSchema = undefined
+      this.pendingMcpTableTarget = null
+      if (this.activeAiResultPresentation) {
+        this.exitAiResultView()
+      }
       this.handleConnectionChanged(nextId)
       if (nextId) {
         if (this.shouldSyncMetadataHeaders()) {
@@ -2490,11 +2542,26 @@ export class DatanoaStudioEditor {
     dom.refreshBtn.addEventListener('click', () => {
       void this.handleRefreshAction()
     })
-    dom.tabButtons.split.addEventListener('click', () => this.switchMode('split'))
-    dom.tabButtons.grid.addEventListener('click', () => this.switchMode('grid'))
-    dom.tabButtons.sql.addEventListener('click', () => this.switchMode('sql'))
-    dom.tabButtons.inspector.addEventListener('click', () => this.switchMode('inspector'))
-    dom.tabButtons.er.addEventListener('click', () => this.switchMode('er'))
+    dom.tabButtons.split.addEventListener('click', () => {
+      if (this.activeAiResultPresentation) this.exitAiResultView()
+      this.switchMode('split')
+    })
+    dom.tabButtons.grid.addEventListener('click', () => {
+      if (this.activeAiResultPresentation) this.exitAiResultView()
+      this.switchMode('grid')
+    })
+    dom.tabButtons.sql.addEventListener('click', () => {
+      if (this.activeAiResultPresentation) this.exitAiResultView()
+      this.switchMode('sql')
+    })
+    dom.tabButtons.inspector.addEventListener('click', () => {
+      if (this.activeAiResultPresentation) this.exitAiResultView()
+      this.switchMode('inspector')
+    })
+    dom.tabButtons.er.addEventListener('click', () => {
+      if (this.activeAiResultPresentation) this.exitAiResultView()
+      this.switchMode('er')
+    })
 
     // Wire sidebar & horizontal topbar controls
     dom.searchInputEl.addEventListener('input', () => {
@@ -2980,9 +3047,19 @@ export class DatanoaStudioEditor {
       onChange: (doc) => {
         if (!this.suppressDocSync) {
           this.hasEditedDocumentSql = true
+          const activeTab = this.consoleTabs.getActiveTab()
+          let promotedAiSqlTab = false
+          if (activeTab.mcpMeta?.kind === 'sql') {
+            const presId = activeTab.mcpMeta.presentationId
+            this.markMcpPresentationClosed(presId)
+            this.setActiveMcpPresentationId(null)
+            activeTab.mcpMeta = undefined
+            promotedAiSqlTab = true
+            this.renderConsoleTabs()
+          }
           this.consoleTabs.updateActiveSql(doc)
           this.documentSession?.change?.(this.composeSerializedDocument(doc))
-          this.saveStudioViewState(false)
+          this.saveStudioViewState(promotedAiSqlTab)
         }
       },
     })
@@ -3437,7 +3514,8 @@ export class DatanoaStudioEditor {
       this.sqlToolbarEl.style.display = showSqlChrome ? 'flex' : 'none'
     }
     if (this.consoleTabsBarEl) {
-      this.consoleTabsBarEl.style.display = showSqlChrome ? 'flex' : 'none'
+      this.consoleTabsBarEl.style.display =
+        showSqlChrome || this.consoleTabs.hasMcpTabs() ? 'flex' : 'none'
     }
     this.renderResultSetsBar()
     if (!showSqlChrome && this.historyDrawerEl) {
@@ -4364,6 +4442,13 @@ export class DatanoaStudioEditor {
       effectivePayload.action === 'import' || effectivePayload.openImport === true
         ? 'import'
         : null
+    const rawOpenedPresentationId =
+      typeof effectivePayload.presentationId === 'string'
+        ? effectivePayload.presentationId.trim()
+        : ''
+    const openedPresentationId = isValidMcpPresentationId(rawOpenedPresentationId)
+      ? rawOpenedPresentationId
+      : null
 
     // Never dirty the managed Studio document merely to apply worker-driven navigation.
     this.suppressManagedNavDocSync = true
@@ -4442,6 +4527,13 @@ export class DatanoaStudioEditor {
     }
     if (source === 'event') {
       void this.refreshConnections()
+    }
+    if (openedPresentationId) {
+      if (this.hasRestoredBootState) {
+        void this.openMcpPresentationById(openedPresentationId)
+      } else {
+        this.pendingOpenPresentationId = openedPresentationId
+      }
     }
     return true
   }
@@ -5499,6 +5591,11 @@ export class DatanoaStudioEditor {
         })
       )
       track(
+        window.orca.plugin.on('mcp.presentation.added', (ev) => {
+          void this.handleMcpPresentationAdded(ev)
+        })
+      )
+      track(
         window.orca.plugin.on('ui.tableDisplayState.changed', (payload) => {
           if (this.isDestroyed || !payload || typeof payload !== 'object') {
             return
@@ -5849,6 +5946,7 @@ export class DatanoaStudioEditor {
       .catch(() => {})
       .finally(() => {
         if (this.isDestroyed) return
+        void this.hydrateMcpPresentationsOnBoot()
         const timer = setTimeout(() => {
           if (!this.isDestroyed) {
             void this.hydrateLiveTemplates()
@@ -6133,6 +6231,7 @@ export class DatanoaStudioEditor {
     this.dataGrid?.applyLocale()
     this.schemaInspector?.applyLocale()
     this.colsPopoverApplyLocale?.()
+    this.aiResultPanel.refreshLocale()
     this.renderConsoleTabs()
     this.applyAiStatus(this.aiStatus)
     this.populateConnectionSelectDom(this.activeConnectionId)
@@ -6438,14 +6537,17 @@ export class DatanoaStudioEditor {
       : null
     const readOnlyTitle = t('studio.cap.readOnlyConnection')
     const gridEditUnsupportedTitle = t('studio.cap.gridEditUnsupported')
+    const isAiResultView = this.activeAiResultPresentation !== null
     const canEdit =
+      !isAiResultView &&
       this.currentCanEdit &&
       Boolean(connCaps?.canEditGrid) &&
       !isReadOnly &&
       !this.isSubmittingChanges &&
       (!this.isShowingSqlResult || this.editableSqlTarget !== null)
     const canImport = Boolean(
-      !this.isShowingSqlResult &&
+      !isAiResultView &&
+        !this.isShowingSqlResult &&
         this.activeConnectionId &&
         this.isActiveObjectTable() &&
         conn &&
@@ -6491,7 +6593,8 @@ export class DatanoaStudioEditor {
     }
     if (this.editTableBtn) {
       const canEditTableStruct = Boolean(
-        !this.isShowingSqlResult &&
+        !isAiResultView &&
+          !this.isShowingSqlResult &&
           this.activeConnectionId &&
           this.activeTable &&
           this.isActiveObjectTable() &&
@@ -6509,7 +6612,7 @@ export class DatanoaStudioEditor {
               : t('studio.toolbar.editTableTitle')
     }
     if (this.batchModeBtn) {
-      const canUseBatchMode = Boolean(conn && connCaps?.canEditGrid)
+      const canUseBatchMode = Boolean(!isAiResultView && conn && connCaps?.canEditGrid)
       this.batchModeBtn.disabled = !canUseBatchMode
       this.batchModeBtn.title = gridMutationDisabledTitle || t('studio.tx.modeToggleTitle')
     }
@@ -6548,7 +6651,11 @@ export class DatanoaStudioEditor {
 
   private updatePaginationButtons(): void {
     const hasMore = this.currentPage * this.pageSize < this.totalRows
-    const blocked = this.isTableLoading || this.isShowingSqlResult || !this.activeTable
+    const blocked =
+      this.isTableLoading ||
+      this.isShowingSqlResult ||
+      this.activeAiResultPresentation !== null ||
+      !this.activeTable
     if (this.prevBtn) {
       this.prevBtn.disabled = blocked || this.currentPage <= 1
     }
@@ -7482,6 +7589,9 @@ export class DatanoaStudioEditor {
     }
 
     this.syncErDiagramIfActive()
+    if (this.consoleTabs.hasMcpTabs()) {
+      this.renderConsoleTabs()
+    }
   }
 
   private closeSidebarContextMenu(): void {
@@ -7842,6 +7952,10 @@ export class DatanoaStudioEditor {
     item: SchemaObject,
     options?: { skipErFocus?: boolean }
   ): void {
+    if (this.activeAiResultPresentation) {
+      this.exitAiResultView()
+    }
+    this.pendingMcpTableTarget = null
     const isSameTable =
       this.activeTable === item.name &&
       this.activeObjectKind === item.kind &&
@@ -8682,7 +8796,25 @@ export class DatanoaStudioEditor {
         this.activeObjectKind = null
       }
 
-      if (this.activeTable) {
+      const pendingMcpTable =
+        this.pendingMcpTableTarget && this.pendingMcpTableTarget.connectionId === connectionId
+          ? this.pendingMcpTableTarget
+          : null
+      if (pendingMcpTable) {
+        this.pendingMcpTableTarget = null
+        this.activeTable = pendingMcpTable.table
+        const matchedObj =
+          this.schemaObjects.find(
+            (o) =>
+              o.name === pendingMcpTable.table &&
+              (o.schema || '') === (pendingMcpTable.schema || '')
+          ) || this.schemaObjects.find((o) => o.name === pendingMcpTable.table)
+        this.activeSchema = pendingMcpTable.schema || matchedObj?.schema || this.selectedSchema || undefined
+        this.activeWhereClause = pendingMcpTable.where
+        this.activeOrderByClause = pendingMcpTable.orderBy
+        if (this.whereInputEl) this.whereInputEl.value = pendingMcpTable.where ?? ''
+        if (this.orderByInputEl) this.orderByInputEl.value = pendingMcpTable.orderBy ?? ''
+      } else if (this.activeTable) {
         const matchedObj =
           this.schemaObjects.find(
             (o) =>
@@ -8772,10 +8904,11 @@ export class DatanoaStudioEditor {
 
       const hasActiveSqlResult =
         this.isShowingSqlResult ||
+        this.activeAiResultPresentation !== null ||
         this.querySeq !== startQuerySeq ||
         this.activeWorkerQueryId !== null
 
-      if (this.schemaObjects.length === 0 || !this.activeTable) {
+      if ((this.schemaObjects.length === 0 && !pendingMcpTable) || !this.activeTable) {
         this.pendingBootDataCache = null
         this.activeSchema = this.selectedSchema || this.defaultSchema || undefined
         if (!hasActiveSqlResult) {
@@ -8924,14 +9057,16 @@ export class DatanoaStudioEditor {
       this.renderSidebarObjects()
       const connLabel = this.formatConnectionLabel(connectionId)
       const connPart = connLabel ? ` (${connLabel})` : ''
-      this.dataGrid?.setEmptyMessage(t('studio.sidebar.schemaFailedMsg', { connPart, message: msg }))
-      this.showQueryBanner('error', t('studio.sidebar.schemaErrorTitle'), msg, {
-        source: 'schema',
-        connectionId,
-        onRetry: () => {
-          void this.introspectSchema(connectionId, preservePage)
-        },
-      })
+      if (!this.activeAiResultPresentation) {
+        this.dataGrid?.setEmptyMessage(t('studio.sidebar.schemaFailedMsg', { connPart, message: msg }))
+        this.showQueryBanner('error', t('studio.sidebar.schemaErrorTitle'), msg, {
+          source: 'schema',
+          connectionId,
+          onRetry: () => {
+            void this.introspectSchema(connectionId, preservePage)
+          },
+        })
+      }
       this.updatePaginationButtons()
       this.updateStatus(t('studio.sidebar.schemaMsg', { connPart, message: msg }))
     }
@@ -10954,23 +11089,46 @@ export class DatanoaStudioEditor {
     this.txToolbar.updateToolbar()
   }
 
+  private resolveConnectionDisplayName(connectionId: string): string {
+    if (!connectionId) return ''
+    const matched = this.connections.find((c) => c.id === connectionId)
+    return matched?.name || connectionId
+  }
+
   private renderConsoleTabs(): void {
     const bar = this.consoleTabsBarEl
     if (!bar) return
+    const showSqlChrome = this.activeViewMode === 'split' || this.activeViewMode === 'sql'
+    bar.style.display =
+      showSqlChrome || this.activeAiResultPresentation !== null || this.consoleTabs.hasMcpTabs()
+        ? 'flex'
+        : 'none'
     bar.setAttribute('role', 'tablist')
-    bar.innerHTML = ''
+    bar.textContent = ''
     const tabs = this.consoleTabs.getTabs()
     const activeId = this.consoleTabs.getActiveTabId()
     let activeTabEl: HTMLDivElement | null = null
     for (const tab of tabs) {
       const isActive = tab.id === activeId
+      const mcpMeta = tab.mcpMeta
+      const isOtherConn = Boolean(
+        mcpMeta && mcpMeta.connectionId && mcpMeta.connectionId !== this.activeConnectionId
+      )
+      const connLabel = isOtherConn && mcpMeta ? this.resolveConnectionDisplayName(mcpMeta.connectionId) : ''
       const tabEl = document.createElement('div')
-      tabEl.className = `datanoa-console-tab${isActive ? ' active' : ''}`
-      tabEl.title = tab.title
+      tabEl.className = `datanoa-console-tab${isActive ? ' active' : ''}${mcpMeta ? ' datanoa-console-tab-ai' : ''}${mcpMeta?.unread ? ' is-unread' : ''}`
+      if (mcpMeta) {
+        tabEl.dataset.mcpId = mcpMeta.presentationId
+        tabEl.dataset.mcpKind = mcpMeta.kind
+      }
+      tabEl.title = isOtherConn
+        ? t('studio.mcpPresentation.otherConnTitle', { title: tab.title, connection: connLabel })
+        : tab.title
       tabEl.setAttribute('role', 'tab')
       tabEl.setAttribute('aria-selected', String(isActive))
       tabEl.setAttribute('tabindex', isActive ? '0' : '-1')
       if (isActive) activeTabEl = tabEl
+      const canRename = !mcpMeta || mcpMeta.kind === 'sql'
       tabEl.addEventListener('click', () => {
         this.switchConsoleTab(tab.id)
       })
@@ -10978,7 +11136,7 @@ export class DatanoaStudioEditor {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
           this.switchConsoleTab(tab.id)
-        } else if (e.key === 'F2') {
+        } else if (e.key === 'F2' && canRename) {
           e.preventDefault()
           if (isActive) {
             this.beginConsoleTabRename(tabEl, tab)
@@ -10988,14 +11146,37 @@ export class DatanoaStudioEditor {
           }
         }
       })
+
+      if (mcpMeta) {
+        if (mcpMeta.unread) {
+          const unreadDot = document.createElement('span')
+          unreadDot.className = 'datanoa-console-tab-unread'
+          unreadDot.setAttribute('aria-label', t('studio.mcpPresentation.unreadAria'))
+          tabEl.appendChild(unreadDot)
+        }
+        const badgeEl = document.createElement('span')
+        badgeEl.className = 'datanoa-console-tab-ai-badge'
+        badgeEl.textContent = t('studio.mcpPresentation.badge')
+        tabEl.appendChild(badgeEl)
+      }
+
       const titleEl = document.createElement('span')
       titleEl.className = 'datanoa-console-tab-title'
       titleEl.textContent = tab.title
-      titleEl.addEventListener('dblclick', (e: MouseEvent) => {
-        e.stopPropagation()
-        this.beginConsoleTabRename(tabEl, tab)
-      })
+      if (canRename) {
+        titleEl.addEventListener('dblclick', (e: MouseEvent) => {
+          e.stopPropagation()
+          this.beginConsoleTabRename(tabEl, tab)
+        })
+      }
       tabEl.appendChild(titleEl)
+
+      if (isOtherConn && connLabel) {
+        const connEl = document.createElement('span')
+        connEl.className = 'datanoa-console-tab-conn'
+        connEl.textContent = connLabel
+        tabEl.appendChild(connEl)
+      }
 
       const closeBtn = document.createElement('button')
       closeBtn.type = 'button'
@@ -11087,6 +11268,8 @@ export class DatanoaStudioEditor {
   }
 
   private saveActiveConsoleTabState(): void {
+    const activeTab = this.consoleTabs.getActiveTab()
+    if (activeTab.mcpMeta && activeTab.mcpMeta.kind !== 'sql') return
     const current = this.sqlConsole?.getText()
     if (current !== undefined) {
       this.consoleTabs.updateActiveSql(current, this.sqlConsole?.getCursorOffset?.())
@@ -11137,12 +11320,29 @@ export class DatanoaStudioEditor {
   }
 
   private switchConsoleTab(tabId: string): void {
-    if (tabId === this.consoleTabs.getActiveTabId()) return
+    const targetTab = this.consoleTabs.getTabs().find((tab) => tab.id === tabId)
+    if (!targetTab) return
+    if (targetTab.mcpMeta) {
+      void this.openMcpPresentationTab(tabId)
+      return
+    }
+    const leavingAiResult = this.activeAiResultPresentation !== null
+    const needSqlMode = this.activeViewMode !== 'split' && this.activeViewMode !== 'sql'
+    if (tabId === this.consoleTabs.getActiveTabId() && !leavingAiResult && !needSqlMode) return
     this.clearAiFixPanel()
     this.sqlConsole?.clearDbSyntaxError?.()
-    this.captureActiveResultTabState()
+    if (!leavingAiResult) {
+      this.captureActiveResultTabState()
+    }
     this.saveActiveConsoleTabState()
+    if (leavingAiResult) {
+      this.exitAiResultView()
+    }
+    this.setActiveMcpPresentationId(null)
     if (!this.consoleTabs.switchTab(tabId)) return
+    if (needSqlMode) {
+      this.switchMode('split', { persistViewState: false })
+    }
     this.loadActiveConsoleTab()
     this.restoreConsoleTabResult()
     this.saveStudioViewState(false)
@@ -11151,8 +11351,17 @@ export class DatanoaStudioEditor {
   private addConsoleTab(): void {
     this.clearAiFixPanel()
     this.sqlConsole?.clearDbSyntaxError?.()
-    this.captureActiveResultTabState()
+    if (!this.activeAiResultPresentation) {
+      this.captureActiveResultTabState()
+    }
     this.saveActiveConsoleTabState()
+    if (this.activeAiResultPresentation) {
+      this.exitAiResultView()
+    }
+    this.setActiveMcpPresentationId(null)
+    if (this.activeViewMode !== 'split' && this.activeViewMode !== 'sql') {
+      this.switchMode('split', { persistViewState: false })
+    }
     this.consoleTabs.addTab('')
     this.loadActiveConsoleTab()
     if (this.isShowingSqlResult) {
@@ -11163,14 +11372,558 @@ export class DatanoaStudioEditor {
   }
 
   private closeConsoleTab(tabId: string): void {
+    const closingTab = this.consoleTabs.getTabs().find((tab) => tab.id === tabId)
+    const wasAiResult = this.activeAiResultPresentation !== null
+    const closingActive = tabId === this.consoleTabs.getActiveTabId()
+    if (closingTab?.mcpMeta) {
+      this.markMcpPresentationClosed(closingTab.mcpMeta.presentationId)
+      if (closingActive) {
+        this.setActiveMcpPresentationId(null)
+      }
+    }
     this.clearAiFixPanel()
     this.sqlConsole?.clearDbSyntaxError?.()
-    this.captureActiveResultTabState()
+    if (!wasAiResult) {
+      this.captureActiveResultTabState()
+    }
     this.saveActiveConsoleTabState()
     if (!this.consoleTabs.closeTab(tabId)) return
+    if (!closingActive) {
+      this.renderConsoleTabs()
+      this.saveStudioViewState(false)
+      return
+    }
+    const nextActive = this.consoleTabs.getActiveTab()
+    if (nextActive.mcpMeta) {
+      void this.openMcpPresentationTab(nextActive.id)
+      this.saveStudioViewState(false)
+      return
+    }
+    if (wasAiResult) {
+      this.exitAiResultView()
+    }
+    this.setActiveMcpPresentationId(null)
+    if (this.activeViewMode !== 'split' && this.activeViewMode !== 'sql') {
+      this.switchMode('split', { persistViewState: false })
+    }
     this.loadActiveConsoleTab()
     this.restoreConsoleTabResult()
     this.saveStudioViewState(false)
+  }
+
+  private isMcpPresentationClosed(id: string): boolean {
+    return hasStoredMcpPresentationId(
+      MCP_PRESENTATION_CLOSED_IDS_STORAGE_KEY,
+      this.closedMcpPresentationIds,
+      id
+    )
+  }
+
+  private markMcpPresentationClosed(id: string): void {
+    recordStoredMcpPresentationId(
+      MCP_PRESENTATION_CLOSED_IDS_STORAGE_KEY,
+      this.closedMcpPresentationIds,
+      id
+    )
+  }
+
+  private isMcpPresentationRead(id: string): boolean {
+    return hasStoredMcpPresentationId(
+      MCP_PRESENTATION_READ_IDS_STORAGE_KEY,
+      this.readMcpPresentationIds,
+      id
+    )
+  }
+
+  private markMcpPresentationRead(id: string): void {
+    recordStoredMcpPresentationId(
+      MCP_PRESENTATION_READ_IDS_STORAGE_KEY,
+      this.readMcpPresentationIds,
+      id
+    )
+  }
+
+  private setActiveMcpPresentationId(id: string | null): void {
+    writeActiveMcpPresentationId(this.getSessionScopeKey(), id)
+  }
+
+  private exitAiResultView(): void {
+    if (!this.activeAiResultPresentation) return
+    this.activeAiResultPresentation = null
+    this.setActiveMcpPresentationId(null)
+    this.mainViewEl?.classList.remove('datanoa-ai-result-mode')
+    this.aiResultPanel.hide()
+    this.isShowingSqlResult = false
+    this.activeQueryResult = null
+    this.editableSqlTarget = null
+    this.currentCanEdit = false
+    const mode = this.activeViewMode
+    const showSqlChrome = mode === 'split' || mode === 'sql'
+    const showGridChrome = isGridVisibleMode(mode)
+    const collapsedGridPane = showSqlChrome && this.gridPaneCollapsed
+    if (this.sqlToolbarEl) {
+      this.sqlToolbarEl.style.display = showSqlChrome ? 'flex' : 'none'
+    }
+    if (this.sqlAreaEl) {
+      this.sqlAreaEl.style.display = showSqlChrome ? 'block' : 'none'
+    }
+    if (this.splitResizerEl) {
+      this.splitResizerEl.style.display = showSqlChrome && !collapsedGridPane ? 'block' : 'none'
+    }
+    if (this.gridSubbarEl) {
+      this.gridSubbarEl.style.display = showGridChrome ? 'flex' : 'none'
+    }
+    if (this.gridToolbarEl) {
+      this.gridToolbarEl.style.display = showGridChrome && !collapsedGridPane ? 'flex' : 'none'
+    }
+    if (this.gridAreaEl) {
+      this.gridAreaEl.style.display = showGridChrome && !collapsedGridPane ? 'block' : 'none'
+    }
+    this.updatePaginationButtons()
+    this.updateStagedActionButtons(this.dataGrid?.getStagedCount?.() ?? 0)
+  }
+
+  private renderActiveAiResultView(entry: McpResultPresentation): void {
+    this.activeAiResultPresentation = entry
+    this.gridViewSeq++
+    this.tableLoadToken++
+    this.mainViewEl?.classList.add('datanoa-ai-result-mode')
+    this.isShowingSqlResult = true
+    this.activeQueryResult = null
+    this.editableSqlTarget = null
+    this.currentCanEdit = false
+    this.closeValueInspector()
+    this.closeColumnsPopover()
+    this.queryHistoryDrawer.close()
+    this.hideQueryBanner()
+    this.hideResultSetsBar()
+    if (this.dmlPreviewEl) this.dmlPreviewEl.style.display = 'none'
+    if (this.aiFixEl) this.aiFixEl.hidden = true
+    if (this.explainAiEl) this.explainAiEl.hidden = true
+    if (this.sqlToolbarEl) this.sqlToolbarEl.style.display = 'none'
+    if (this.sqlAreaEl) this.sqlAreaEl.style.display = 'none'
+    if (this.splitResizerEl) this.splitResizerEl.style.display = 'none'
+    if (this.inspectorAreaEl) this.inspectorAreaEl.style.display = 'none'
+    if (this.erAreaEl) this.erAreaEl.style.display = 'none'
+    if (this.gridToolbarEl) this.gridToolbarEl.style.display = 'none'
+    if (this.consoleTabsBarEl) this.consoleTabsBarEl.style.display = 'flex'
+
+    const connName = this.resolveConnectionDisplayName(entry.connectionId)
+    this.aiResultPanel.show(entry, connName)
+
+    if (entry.result) {
+      const res = entry.result
+      const cols = Array.isArray(res.columns) ? res.columns : []
+      const rows = Array.isArray(res.rows) ? res.rows : []
+      const rawRowCount =
+        typeof res.rowCount === 'number' && Number.isFinite(res.rowCount)
+          ? Math.max(0, Math.floor(res.rowCount))
+          : rows.length
+      const shownCount = rows.length > 0 ? rows.length : rawRowCount
+
+      if (this.gridSubbarEl) this.gridSubbarEl.style.display = 'flex'
+      if (this.gridAreaEl) this.gridAreaEl.style.display = 'block'
+
+      this.dataGrid?.setClientFilter('')
+      this.dataGrid?.setFindQuery('')
+      this.updateFindCounter({ total: 0, activeIndex: -1 })
+      this.dataGrid?.clearClientColumnFilters()
+      this.dataGrid?.clearSortIndicator()
+      this.dataGrid?.setForeignKeys([])
+      this.dataGrid?.setEmptyMessage(t('studio.result.queryNoRows'))
+      const conn = this.getActiveConnection()
+      this.dataGrid?.setContextMeta(
+        'ai_result',
+        conn?.driver || 'sqlite',
+        entry.connectionId,
+        entry.database || ''
+      )
+      this.dataGrid?.setData({
+        columns: cols.map((name) => ({ name: String(name), type: '' })),
+        rows,
+        rowCount: rawRowCount,
+        executionTimeMs: typeof res.elapsedMs === 'number' ? res.elapsedMs : 0,
+        truncated: Boolean(res.truncated),
+        isSelect: true,
+      })
+
+      this.currentPage = 1
+      this.totalRows = rawRowCount
+      this.currentPageRowCount = rows.length
+      this.currentColCount = cols.length
+      this.currentMetricsTruncated = Boolean(res.truncated)
+
+      const rowLabel = tp('studio.result.rowsCount', rawRowCount)
+      if (this.gridSubbarTitleEl) {
+        this.gridSubbarTitleEl.textContent = entry.title || t('studio.mcpPresentation.badge')
+      }
+      if (this.gridPageInfoEl) {
+        this.gridPageInfoEl.textContent = res.truncated
+          ? `${rowLabel} · ${t('studio.mcpPresentation.firstNRowsOnly', { count: formatNumber(shownCount) })}`
+          : rowLabel
+      }
+      this.updatePaginationButtons()
+      this.updateExportDropdownOptions()
+      this.updateStagedActionButtons(0)
+      this.updateStatus(
+        entry.title || t('studio.mcpPresentation.badge'),
+        formatGridStatusMetrics(rawRowCount, cols.length, { truncated: Boolean(res.truncated) })
+      )
+      this.dataGrid?.handleViewportResize()
+    } else {
+      if (this.gridSubbarEl) this.gridSubbarEl.style.display = 'none'
+      if (this.gridAreaEl) this.gridAreaEl.style.display = 'none'
+      this.currentPage = 1
+      this.totalRows = 0
+      this.currentPageRowCount = 0
+      this.currentColCount = 0
+      this.currentMetricsTruncated = false
+      this.updatePaginationButtons()
+      this.updateStagedActionButtons(0)
+      this.updateStatus(
+        entry.title || t('studio.mcpPresentation.queryError'),
+        t('studio.result.zeroRows')
+      )
+    }
+  }
+
+  private openAiResultSqlInConsole(entry: McpResultPresentation): void {
+    const sqlText = typeof entry.sql === 'string' ? entry.sql : ''
+    if (!sqlText.trim()) return
+    this.exitAiResultView()
+    if (this.activeViewMode !== 'split' && this.activeViewMode !== 'sql') {
+      this.switchMode('split', { persistViewState: false })
+    }
+    this.consoleTabs.addTab(sqlText, entry.title)
+    if (
+      entry.database &&
+      this.activeConnectionId &&
+      this.availableSchemas.includes(entry.database) &&
+      entry.database !== this.selectedSchema
+    ) {
+      this.selectedSchema = entry.database
+      this.activeSchema = entry.database
+      this.recordSelectedSchema(this.activeConnectionId, entry.database, true)
+      this.updateSchemaSwitcherDisplay()
+      void this.introspectSchema(this.activeConnectionId, false)
+    }
+    this.loadActiveConsoleTab()
+    this.clearSqlResultViewForEmptyTab()
+    this.saveStudioViewState(false)
+    this.updateStatus(t('studio.mcpPresentation.openedInConsoleStatus'))
+    this.sqlConsole?.focus()
+  }
+
+  private ingestMcpPresentationBackground(entry: McpPresentation): void {
+    if (!isValidMcpPresentationId(entry.id)) return
+    if (this.isMcpPresentationClosed(entry.id)) return
+    const existing = this.consoleTabs.findTabByPresentationId(entry.id)
+    if (existing && existing.mcpMeta) {
+      existing.mcpMeta.presentation = entry
+      existing.title = entry.title || existing.title
+      existing.mcpMeta.database = entry.database
+      if (entry.kind === 'sql' && !existing.sql) {
+        existing.sql = entry.sql
+      }
+      this.renderConsoleTabs()
+      return
+    }
+    this.consoleTabs.addBackgroundTab({
+      title: entry.title || t('studio.mcpPresentation.badge'),
+      sql: entry.kind === 'sql' ? entry.sql : '',
+      mcpMeta: {
+        presentationId: entry.id,
+        kind: entry.kind,
+        connectionId: entry.connectionId,
+        database: entry.database,
+        unread: !this.isMcpPresentationRead(entry.id),
+        presentation: entry,
+      },
+    })
+    this.renderConsoleTabs()
+  }
+
+  private async handleMcpPresentationAdded(ev: unknown): Promise<void> {
+    const id =
+      ev && typeof ev === 'object' && typeof (ev as { id?: unknown }).id === 'string'
+        ? (ev as { id: string }).id.trim()
+        : ''
+    if (!isValidMcpPresentationId(id) || this.isDestroyed) return
+    let entry: McpPresentation | null = null
+    try {
+      entry = await this.requestPlugin<McpPresentation | null>(
+        'mcp.presentation.get',
+        { id },
+        { priority: 'foreground' }
+      )
+    } catch {
+      return
+    }
+    if (this.isDestroyed || !entry || typeof entry !== 'object') return
+    this.ingestMcpPresentationBackground(entry)
+  }
+
+  private async hydrateMcpPresentationsOnBoot(): Promise<void> {
+    if (this.isDestroyed) return
+    await Promise.all([
+      hydrateStoredMcpPresentationIdSet(
+        MCP_PRESENTATION_CLOSED_IDS_STORAGE_KEY,
+        this.closedMcpPresentationIds
+      ),
+      hydrateStoredMcpPresentationIdSet(
+        MCP_PRESENTATION_READ_IDS_STORAGE_KEY,
+        this.readMcpPresentationIds
+      ),
+    ])
+    if (this.isDestroyed) return
+    try {
+      const res = await this.requestPlugin<{ items: McpPresentationSummary[] }>(
+        'mcp.presentation.list',
+        {},
+        { priority: 'foreground' }
+      )
+      if (this.isDestroyed) return
+      const items = Array.isArray(res?.items) ? res.items : []
+      let addedAny = false
+      for (const item of items) {
+        if (!item || typeof item !== 'object' || !isValidMcpPresentationId(item.id)) continue
+        if (this.consoleTabs.findTabByPresentationId(item.id)) continue
+        if (this.isMcpPresentationClosed(item.id)) continue
+        this.consoleTabs.addBackgroundTab({
+          title: item.title || t('studio.mcpPresentation.badge'),
+          sql: '',
+          mcpMeta: {
+            presentationId: item.id,
+            kind: item.kind,
+            connectionId: item.connectionId,
+            unread: !this.isMcpPresentationRead(item.id),
+          },
+        })
+        addedAny = true
+      }
+      if (addedAny) {
+        this.renderConsoleTabs()
+      }
+    } catch {
+      // Ignore if worker does not expose mcp.presentation.list
+    }
+    if (this.isDestroyed) return
+    if (this.pendingOpenPresentationId) {
+      const targetId = this.pendingOpenPresentationId
+      this.pendingOpenPresentationId = null
+      await this.openMcpPresentationById(targetId)
+      return
+    }
+    const savedActiveId = readActiveMcpPresentationId(this.getSessionScopeKey())
+    if (savedActiveId) {
+      if (this.isMcpPresentationClosed(savedActiveId)) {
+        this.setActiveMcpPresentationId(null)
+        return
+      }
+      const activeTab = this.consoleTabs.findTabByPresentationId(savedActiveId)
+      if (activeTab) {
+        await this.openMcpPresentationTab(activeTab.id)
+      } else {
+        // Worker dropped entries (e.g. plugin reload); clear stale active id quietly.
+        this.setActiveMcpPresentationId(null)
+      }
+    }
+  }
+
+  private async openMcpPresentationById(id: string): Promise<void> {
+    if (!isValidMcpPresentationId(id) || this.isDestroyed) return
+    let tab = this.consoleTabs.findTabByPresentationId(id)
+    if (!tab) {
+      let fetched: McpPresentation | null = null
+      try {
+        fetched = await this.requestPlugin<McpPresentation | null>(
+          'mcp.presentation.get',
+          { id },
+          { priority: 'foreground' }
+        )
+      } catch {
+        return
+      }
+      if (this.isDestroyed || !fetched || typeof fetched !== 'object') {
+        return
+      }
+      tab = this.consoleTabs.findTabByPresentationId(fetched.id)
+      if (!tab) {
+        tab = this.consoleTabs.addBackgroundTab({
+          title: fetched.title || t('studio.mcpPresentation.badge'),
+          sql: fetched.kind === 'sql' ? fetched.sql : '',
+          mcpMeta: {
+            presentationId: fetched.id,
+            kind: fetched.kind,
+            connectionId: fetched.connectionId,
+            database: fetched.database,
+            unread: false,
+            presentation: fetched,
+          },
+        })
+      } else if (tab.mcpMeta) {
+        tab.mcpMeta.presentation = fetched
+        tab.title = fetched.title || tab.title
+        tab.mcpMeta.database = fetched.database
+        if (fetched.kind === 'sql') tab.sql = fetched.sql
+      }
+      this.renderConsoleTabs()
+    }
+    await this.openMcpPresentationTab(tab.id)
+  }
+
+  private async openMcpPresentationTab(tabId: string): Promise<void> {
+    const seq = ++this.mcpPresentationOpenSeq
+    const tab = this.consoleTabs.getTabs().find((item) => item.id === tabId)
+    if (!tab?.mcpMeta) return
+    const meta = tab.mcpMeta
+
+    if (!meta.presentation) {
+      let fetched: McpPresentation | null = null
+      try {
+        fetched = await this.requestPlugin<McpPresentation | null>(
+          'mcp.presentation.get',
+          { id: meta.presentationId },
+          { priority: 'foreground' }
+        )
+      } catch {
+        return
+      }
+      if (this.isDestroyed || seq !== this.mcpPresentationOpenSeq) return
+      if (!fetched || typeof fetched !== 'object') {
+        // Entry was dropped in the worker; remove stale tab quietly with no error.
+        if (readActiveMcpPresentationId(this.getSessionScopeKey()) === meta.presentationId) {
+          this.setActiveMcpPresentationId(null)
+        }
+        this.consoleTabs.closeTab(tab.id)
+        this.renderConsoleTabs()
+        return
+      }
+      meta.presentation = fetched
+      meta.database = fetched.database
+      tab.title = fetched.title || tab.title
+      if (fetched.kind === 'sql') {
+        tab.sql = fetched.sql
+      }
+    }
+
+    const entry = meta.presentation
+    if (!entry) return
+
+    this.clearAiFixPanel()
+    this.sqlConsole?.clearDbSyntaxError?.()
+    if (!this.activeAiResultPresentation) {
+      this.captureActiveResultTabState()
+    }
+    this.saveActiveConsoleTabState()
+    this.consoleTabs.markTabRead(tab.id)
+    this.consoleTabs.switchTab(tab.id)
+    this.markMcpPresentationRead(entry.id)
+
+    const shouldSwitchConn = Boolean(
+      entry.connectionId &&
+        entry.connectionId !== this.activeConnectionId &&
+        this.connections.some((c) => c.id === entry.connectionId)
+    )
+
+    if (entry.kind === 'result') {
+      this.pendingMcpTableTarget = null
+      this.activeAiResultPresentation = entry
+      if (shouldSwitchConn) {
+        this.handleConnectionChanged(entry.connectionId, false)
+      }
+      this.renderActiveAiResultView(entry)
+      this.setActiveMcpPresentationId(entry.id)
+      this.renderConsoleTabs()
+      return
+    }
+
+    if (this.activeAiResultPresentation) {
+      this.exitAiResultView()
+    }
+    this.setActiveMcpPresentationId(entry.id)
+
+    if (entry.kind === 'sql') {
+      this.pendingMcpTableTarget = null
+      if (shouldSwitchConn) {
+        this.pendingDocSchema = entry.database || undefined
+        this.handleConnectionChanged(entry.connectionId, Boolean(entry.database))
+      } else if (
+        entry.database &&
+        entry.connectionId &&
+        this.availableSchemas.includes(entry.database) &&
+        entry.database !== this.selectedSchema
+      ) {
+        this.selectedSchema = entry.database
+        this.activeSchema = entry.database
+        this.recordSelectedSchema(entry.connectionId, entry.database, true)
+        this.updateSchemaSwitcherDisplay()
+        void this.introspectSchema(entry.connectionId, false)
+      }
+      if (this.activeViewMode !== 'split' && this.activeViewMode !== 'sql') {
+        this.switchMode('split', { persistViewState: false })
+      }
+      tab.sql = entry.sql
+      this.loadActiveConsoleTab()
+      this.restoreConsoleTabResult()
+      return
+    }
+
+    // kind === 'table'
+    const targetSchema = entry.schema || entry.database || undefined
+    const whereVal = typeof entry.where === 'string' && entry.where.trim() ? entry.where.trim() : undefined
+    const orderByVal =
+      typeof entry.orderBy === 'string' && entry.orderBy.trim() ? entry.orderBy.trim() : undefined
+
+    this.switchMode('grid', { persistViewState: false })
+    this.activeWhereClause = whereVal
+    this.activeOrderByClause = orderByVal
+    if (this.whereInputEl) this.whereInputEl.value = entry.where ?? ''
+    if (this.orderByInputEl) this.orderByInputEl.value = entry.orderBy ?? ''
+    this.dataGrid?.clearClientColumnFilters()
+    this.dataGrid?.clearSortIndicator()
+    this.expandGridPaneIfCollapsed()
+
+    if (shouldSwitchConn) {
+      this.pendingMcpTableTarget = {
+        connectionId: entry.connectionId,
+        table: entry.name,
+        schema: targetSchema,
+        where: whereVal,
+        orderBy: orderByVal,
+      }
+      this.pendingDocTable = entry.name
+      this.pendingDocSchema = targetSchema
+      this.handleConnectionChanged(entry.connectionId, true)
+    } else {
+      const targetConnId = this.activeConnectionId || entry.connectionId
+      this.pendingMcpTableTarget = null
+      this.activeTable = entry.name
+      this.activeObjectKind =
+        this.schemaObjects.find((o) => o.name === entry.name)?.kind || 'table'
+      this.activeReadOnlyObject = null
+      this.activeSchema =
+        targetSchema ||
+        this.schemaObjects.find((o) => o.name === entry.name)?.schema ||
+        this.selectedSchema ||
+        undefined
+      if (targetSchema && targetSchema !== this.selectedSchema) {
+        this.selectedSchema = targetSchema
+        if (targetConnId) {
+          this.recordSelectedSchema(targetConnId, targetSchema, true)
+        }
+        this.updateSchemaSwitcherDisplay()
+      }
+      this.currentPage = 1
+      this.isShowingSqlResult = false
+      this.activeQueryResult = null
+      this.updateSelectedTableHighlight()
+      if (targetConnId) {
+        void this.loadTableData(targetConnId, entry.name, 1)
+      }
+    }
+    this.updateStatus(t('studio.mcpPresentation.tableOpenedStatus', { table: entry.name }))
+    this.renderConsoleTabs()
   }
 
   private syncSearchModeUiOnly(mode: 'filter' | 'find'): void {

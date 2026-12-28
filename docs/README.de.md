@@ -36,7 +36,7 @@
 - **Leistungsstarkes Datenraster & Tabelleninspektor:** Flüssiges virtuelles Scrollen für große Tabellen, **vorgemerkte Inline-Bearbeitungen** mit SQL-Vorschau, **JSON- & Werteinspektor**, **transponierte Zeilenansicht**, **Live-Spaltenaggregate** (Summe, Durchschnitt, Min, Max, Anzahl), angeheftete Spalten, Zeilenumbruch in Zellen, **bedingte Hervorhebung**, **Fremdschlüssel-Sprung (`Ctrl+Click`)** sowie Import/Export (`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`).
 - **Visueller Tabellendesigner, ER-Diagramme & Visual EXPLAIN:** Spalten, Indizes und Fremdschlüssel mit Live-Migrations-SQL-Vorschau bearbeiten; interaktive **ER-Diagramme** erkunden (Suche, gespeicherte Layouts, Export nach `SVG`, `PNG`, `Mermaid`, `DOT`); und **Visual EXPLAIN-Bäume** mit Engpass-Badges und Hinweisen auf fehlende Indizes analysieren.
 - **Optionaler KI-SQL-Assistent:** Standardmäßig deaktiviert. Verbinde OpenAI, Anthropic, Ollama oder Mistral (auch mit separaten Modellen für Vervollständigung und Analyse) für **Inline-Ghost-Autovervollständigung (`Tab`)**, **Inline-Abfragebearbeitung (`Alt+\`)**, **`Mit KI beheben`** und **KI-Ausführungsplan-Analyse**.
-- **Optionaler lokaler MCP-Server (13 Tools × 12 Engines):** Standardmäßig deaktiviert. Ermöglicht lokalen KI-Coding-Agenten das Durchsuchen von Schemata und Ausführen von Abfragen mit Richtlinien pro Verbindung (**Blockiert**, **Nur Lesen**, **Lesen & Schreiben**) sowie interaktiver Schreibfreigabe.
+- **Optionaler lokaler MCP-Server (16 Tools × 12 Engines):** Standardmäßig deaktiviert. Ermöglicht lokalen KI-Coding-Agenten das Durchsuchen von Schemata und Ausführen von Abfragen mit Richtlinien pro Verbindung (**Blockiert**, **Nur Lesen**, **Lesen & Schreiben**) sowie interaktiver Schreibfreigabe.
 - **Für den Entwickleralltag gebaut:** **Helles & dunkles Design**, Live-Ansicht für **Plugin-Logs**, **9 UI-Sprachen** (Englisch, Vietnamesisch, Chinesisch, Japanisch, Koreanisch, Spanisch, Französisch, Deutsch, Portugiesisch + Auto), Multi-Hop-SSH-Jump-Tunnel, TLS/mTLS und Speicherung von Zugangsdaten im System-Schlüsselbund.
 
 ---
@@ -106,7 +106,7 @@
 
 ## Lokaler MCP-Server (optional)
 
-Aktiviere den integrierten lokalen MCP-Server, damit lokale KI-Coding-Agenten Schemata untersuchen und Abfragen über alle 12 integrierten Engines ausführen können (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).
+Aktiviere den integrierten lokalen MCP-Server, damit lokale KI-Coding-Agenten Schemata untersuchen und Abfragen über alle 12 integrierten Engines ausführen können (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`).
 
 1. Öffne die **Lokalen MCP-Einstellungen** über das Einstellungsmenü im Seitenpanel oder die Schaltfläche **`MCP`** in der Statusleiste von Studio, aktiviere den Server und speichere.
 2. Lege den Zugriff pro Verbindung fest (**Blockiert**, **Nur Lesen** oder **Lesen & Schreiben**) und erzeuge ein Client-Token.
@@ -125,6 +125,8 @@ Aktiviere den integrierten lokalen MCP-Server, damit lokale KI-Coding-Agenten Sc
   }
 }
 ```
+
+Mit `show_query_result`, `open_sql` und `open_table` kann ein Agent seine Arbeit in Datanoa zeigen: ein Abfrageergebnis (bis zu 500 Zeilen), SQL in einem neuen Konsolen-Tab, das nur du ausführen kannst, oder eine Tabelle mit optionalem Filter. Für sie gelten dieselben Verbindungszugriffe wie für `read_sql`, und sie schreiben nie. Datanoa behält die letzten 20 nur im Arbeitsspeicher; ist Datanoa nicht geöffnet, bittet dich der Agent, es zu öffnen.
 
 Standardmäßig erfordert jeder Schreibvorgang deine interaktive Freigabe direkt in Datanoa.
 

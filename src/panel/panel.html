@@ -220,6 +220,16 @@
       <button id="globalBannerClose" class="btn btn-ghost btn-icon btn-sm banner-close-btn" type="button" aria-label="Dismiss" data-i18n-aria-label="common.dismiss">&times;</button>
     </div>
 
+    <!-- AI (MCP) Presentation Ready Notice -->
+    <div id="mcpPresentationNotice" class="mcp-presentation-notice" role="status" aria-live="polite" hidden>
+      <button id="mcpPresentationOpenBtn" class="mcp-presentation-open-btn" type="button" title="Open AI result in Studio" data-i18n-title="panel.mcp.presentationOpenTitle">
+        <span class="mcp-presentation-dot" aria-hidden="true"></span>
+        <span class="mcp-presentation-label" data-i18n="panel.mcp.presentationReady">AI result ready</span>
+        <span id="mcpPresentationTitle" class="mcp-presentation-title"></span>
+      </button>
+      <button id="mcpPresentationDismissBtn" class="btn btn-ghost btn-icon btn-sm mcp-presentation-dismiss-btn" type="button" aria-label="Dismiss" data-i18n-aria-label="common.dismiss">&times;</button>
+    </div>
+
     <!-- Viewport -->
     <main class="viewport">
       <!-- Connection Drawer (Create / Edit / URI Import / Env & SQLite Detect) -->
@@ -1416,7 +1426,7 @@
             <button id="mcpGuideToggleBtn" class="conn-collapsible-head" type="button" aria-expanded="true" aria-controls="mcpGuideBody">
               <span class="conn-collapsible-chevron" aria-hidden="true">&#9656;</span>
               <span class="conn-collapsible-title" data-i18n="panel.mcp.guideTitle">Quick Client Config (JSON) &amp; Tools</span>
-              <span class="conn-collapsible-summary" data-i18n="panel.mcp.guideSummary">13 Tools</span>
+              <span class="conn-collapsible-summary" data-i18n="panel.mcp.guideSummary">16 Tools</span>
             </button>
             <div id="mcpGuideBody" class="conn-collapsible-body mcp-guide-body">
               <div class="mcp-snippet-head">
@@ -1425,7 +1435,7 @@
               </div>
               <pre id="mcpConfigSnippet" class="code-block mcp-config-snippet" data-i18n-ignore="Live MCP client JSON configuration snippet">{}</pre>
               <ul class="mcp-guide-rules">
-                <li data-i18n="panel.mcp.guideToolsRule">Exposes 13 tools: connection &amp; schema discovery, browse, count, EXPLAIN, read/write SQL, and structured MongoDB/Redis read/write.</li>
+                <li data-i18n="panel.mcp.guideToolsRule">Exposes 16 tools: connection &amp; schema discovery, browse, count, EXPLAIN, read/write SQL, structured MongoDB/Redis read/write, and Studio presentation tools.</li>
                 <li data-i18n="panel.mcp.guideApprovalRule">By default, writes require interactive approval in Side Panel or Fullscreen Studio (45s timeout; denial or expiry triggers a 60s cooldown). Auto-approve is off by default.</li>
                 <li data-i18n="panel.mcp.guideEligibilityRule">Supports 12 built-in engines on saved global connections without Workspace Scope pins, SSH tunnels, or custom options.</li>
               </ul>

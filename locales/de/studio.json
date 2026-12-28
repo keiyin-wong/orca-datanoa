@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Vorlagen",
   "studio.toolbar.templatesTitle": "Live-Vorlagen (SQL-Snippets)",
   "studio.cmd.liveTemplates": "Live-Vorlagen...",
-  "studio.shortcuts.sqlLiveTemplate": "Live-Vorlage erweitern oder zwischen Platzhaltern springen"
+  "studio.shortcuts.sqlLiveTemplate": "Live-Vorlage erweitern oder zwischen Platzhaltern springen",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Ungelesener KI-Tab",
+  "studio.mcpPresentation.openInSqlConsole": "In SQL-Konsole öffnen",
+  "studio.mcpPresentation.readOnly": "Schreibgeschützt",
+  "studio.mcpPresentation.firstNRowsOnly": "Nur die ersten {count} Zeilen",
+  "studio.mcpPresentation.queryError": "Abfragefehler",
+  "studio.mcpPresentation.elapsedMs": "{ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "SQL in neuem Konsolen-Tab geöffnet",
+  "studio.mcpPresentation.otherConnTitle": "{title} — {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Datenbank: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Tabelle „{table}“ aus KI geöffnet"
 }

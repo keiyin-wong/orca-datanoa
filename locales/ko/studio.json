@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "템플릿",
   "studio.toolbar.templatesTitle": "라이브 템플릿 (SQL 스니펫)",
   "studio.cmd.liveTemplates": "라이브 템플릿...",
-  "studio.shortcuts.sqlLiveTemplate": "라이브 템플릿 확장 또는 자리 표시자 이동"
+  "studio.shortcuts.sqlLiveTemplate": "라이브 템플릿 확장 또는 자리 표시자 이동",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "읽지 않은 AI 탭",
+  "studio.mcpPresentation.openInSqlConsole": "SQL 콘솔에서 열기",
+  "studio.mcpPresentation.readOnly": "읽기 전용",
+  "studio.mcpPresentation.firstNRowsOnly": "처음 {count}행만 표시",
+  "studio.mcpPresentation.queryError": "쿼리 오류",
+  "studio.mcpPresentation.elapsedMs": "{ms}ms 소요",
+  "studio.mcpPresentation.openedInConsoleStatus": "새 콘솔 탭에서 SQL을 열었습니다",
+  "studio.mcpPresentation.otherConnTitle": "{title} ({connection})",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "데이터베이스: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "AI에서 테이블 \"{table}\"을(를) 열었습니다"
 }

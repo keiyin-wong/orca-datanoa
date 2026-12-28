@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "Server & Endpunkt",
   "panel.mcp.endpointCopied": "Endpunkt in die Zwischenablage kopiert.",
   "panel.mcp.guideTitle": "Schnelle Client-Konfiguration (JSON) & Werkzeuge",
-  "panel.mcp.guideSummary": "13 Werkzeuge",
+  "panel.mcp.guideSummary": "16 Werkzeuge",
   "panel.mcp.snippetLabel": "MCP-Client-Konfiguration (mcpServers)",
   "panel.mcp.copyJsonBtn": "JSON kopieren",
   "panel.mcp.configCopied": "JSON-Konfiguration in die Zwischenablage kopiert.",
-  "panel.mcp.guideToolsRule": "Stellt 13 Werkzeuge bereit: Verbindungs- und Schema-Erkennung, Durchsuchen, Zählen, EXPLAIN, SQL-Lesen/-Schreiben sowie strukturiertes MongoDB-/Redis-Lesen/-Schreiben.",
+  "panel.mcp.guideToolsRule": "Stellt 16 Werkzeuge bereit: Verbindungs- und Schema-Erkennung, Durchsuchen, Zählen, EXPLAIN, SQL-Lesen/-Schreiben, Anzeigen von Ergebnissen, SQL und Tabellen in Datanoa sowie strukturiertes MongoDB-/Redis-Lesen/-Schreiben.",
   "panel.mcp.guideApprovalRule": "Standardmäßig erfordern Schreibvorgänge eine interaktive Genehmigung im Seitenpanel oder Vollbild-Studio (45 s Timeout; Ablehnung oder Ablauf löst eine 60-s-Sperrfrist aus). Automatische Genehmigung ist standardmäßig aus.",
   "panel.mcp.guideEligibilityRule": "Unterstützt 12 integrierte Engines bei gespeicherten globalen Verbindungen ohne Workspace-Scope-Bindung, SSH-Tunnel oder benutzerdefinierte Optionen.",
   "panel.mcp.profilesCaption": "Legen Sie den Zugriff pro Verbindung fest, bevor Sie Verbindungen MCP-Clients zuweisen.",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "Fügen Sie diese neue Verbindung direkt bestehenden Local-MCP-Clients hinzu. Sie können dies überspringen und Clients später in den Local-MCP-Einstellungen aktualisieren.",
   "panel.mcp.connMcpIneligibleHint": "Diese Verbindungskonfiguration ist nicht für Local MCP geeignet ({reason}).",
   "panel.mcp.connMcpAddedNotice": "Verbindung gespeichert und zu {count} MCP-Client(s) hinzugefügt.",
-  "panel.mcp.connMcpAddPartialWarn": "Verbindung gespeichert, aber der Local-MCP-Clientzugriff konnte nicht aktualisiert werden. Sie können Clients in den Local-MCP-Einstellungen aktualisieren."
+  "panel.mcp.connMcpAddPartialWarn": "Verbindung gespeichert, aber der Local-MCP-Clientzugriff konnte nicht aktualisiert werden. Sie können Clients in den Local-MCP-Einstellungen aktualisieren.",
+  "panel.mcp.presentationReady": "KI-Ergebnis bereit",
+  "panel.mcp.presentationOpenTitle": "KI-Ergebnis in Studio öffnen"
 }

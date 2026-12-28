@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Plantillas",
   "studio.toolbar.templatesTitle": "Plantillas activas (fragmentos SQL)",
   "studio.cmd.liveTemplates": "Plantillas activas...",
-  "studio.shortcuts.sqlLiveTemplate": "Expandir plantilla activa o saltar entre marcadores"
+  "studio.shortcuts.sqlLiveTemplate": "Expandir plantilla activa o saltar entre marcadores",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Pestaña de IA sin leer",
+  "studio.mcpPresentation.openInSqlConsole": "Abrir en la consola SQL",
+  "studio.mcpPresentation.readOnly": "Solo lectura",
+  "studio.mcpPresentation.firstNRowsOnly": "Solo las primeras {count} filas",
+  "studio.mcpPresentation.queryError": "Error de consulta",
+  "studio.mcpPresentation.elapsedMs": "{ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "SQL abierto en una nueva pestaña de consola",
+  "studio.mcpPresentation.otherConnTitle": "{title} — {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Base de datos: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Tabla \"{table}\" abierta desde IA"
 }

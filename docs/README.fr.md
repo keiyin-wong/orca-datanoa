@@ -36,7 +36,7 @@
 - **Grille de données avancée et inspecteur de tables :** Défilement virtuel fluide pour les grandes tables, **modifications en ligne en attente** avec aperçu SQL, **inspecteur JSON et de valeurs**, **vue de ligne transposée**, **agrégats de colonnes en direct** (somme, moyenne, min, max, nombre), colonnes épinglées, retour à la ligne des cellules, **mise en surbrillance conditionnelle**, **saut vers clé étrangère (`Ctrl+Click`)** et import/export (`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`).
 - **Concepteur visuel de tables, diagrammes ER et Visual EXPLAIN :** Modifiez colonnes, index et clés étrangères avec aperçu SQL de migration en direct ; explorez des **diagrammes ER** interactifs (recherche, dispositions enregistrées, export vers `SVG`, `PNG`, `Mermaid`, `DOT`) ; et inspectez des **arbres Visual EXPLAIN** avec badges de goulots d'étranglement et suggestions d'index manquants.
 - **Assistant SQL IA optionnel :** Désactivé par défaut. Connectez OpenAI, Anthropic, Ollama ou Mistral (avec des modèles distincts pour la complétion et l'analyse) pour la **complétion fantôme en ligne (`Tab`)**, l'**édition de requêtes en ligne (`Alt+\`)**, **`Corriger avec l'IA`** et l'**analyse IA des plans d'exécution**.
-- **Serveur MCP local optionnel (13 outils × 12 moteurs) :** Désactivé par défaut. Permettez aux agents de code IA locaux de parcourir les schémas et d'exécuter des requêtes selon des politiques par connexion (**Bloqué**, **Lecture seule**, **Lecture et écriture**) avec approbation interactive des écritures.
+- **Serveur MCP local optionnel (16 outils × 12 moteurs) :** Désactivé par défaut. Permettez aux agents de code IA locaux de parcourir les schémas et d'exécuter des requêtes selon des politiques par connexion (**Bloqué**, **Lecture seule**, **Lecture et écriture**) avec approbation interactive des écritures.
 - **Conçu pour le quotidien :** **Thèmes clair et sombre**, visionneuse en direct des **journaux du plugin**, **9 langues d'interface** (anglais, vietnamien, chinois, japonais, coréen, espagnol, français, allemand, portugais + auto), tunnels SSH multi-sauts, TLS/mTLS et stockage des identifiants dans le trousseau du système.
 
 ---
@@ -106,7 +106,7 @@
 
 ## Serveur MCP local (optionnel)
 
-Activez le serveur MCP local intégré pour permettre aux agents de code IA locaux d'inspecter les schémas et d'exécuter des requêtes sur les 12 moteurs intégrés (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).
+Activez le serveur MCP local intégré pour permettre aux agents de code IA locaux d'inspecter les schémas et d'exécuter des requêtes sur les 12 moteurs intégrés (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`).
 
 1. Ouvrez les **Paramètres MCP locaux** depuis le menu des réglages du panneau latéral ou le bouton **`MCP`** de la barre d'état de Studio, activez le serveur et enregistrez.
 2. Définissez l'accès par connexion (**Bloqué**, **Lecture seule** ou **Lecture et écriture**) et générez un jeton client.
@@ -125,6 +125,8 @@ Activez le serveur MCP local intégré pour permettre aux agents de code IA loca
   }
 }
 ```
+
+Avec `show_query_result`, `open_sql` et `open_table`, un agent peut montrer son travail dans Datanoa : un résultat de requête (jusqu'à 500 lignes), du SQL dans un nouvel onglet de console que vous seul pouvez exécuter, ou une table avec un filtre facultatif. Ils suivent les mêmes accès par connexion que `read_sql` et n'écrivent jamais. Datanoa garde les 20 derniers en mémoire uniquement ; si Datanoa n'est pas ouvert, l'agent vous demande de l'ouvrir.
 
 Par défaut, chaque opération d'écriture nécessite votre approbation interactive dans Datanoa.
 

@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Templates",
   "studio.toolbar.templatesTitle": "Live templates (SQL snippets)",
   "studio.cmd.liveTemplates": "Live templates...",
-  "studio.shortcuts.sqlLiveTemplate": "Expand live template or jump placeholders"
+  "studio.shortcuts.sqlLiveTemplate": "Expand live template or jump placeholders",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Unread AI tab",
+  "studio.mcpPresentation.openInSqlConsole": "Open in SQL console",
+  "studio.mcpPresentation.readOnly": "Read-only",
+  "studio.mcpPresentation.firstNRowsOnly": "First {count} rows only",
+  "studio.mcpPresentation.queryError": "Query error",
+  "studio.mcpPresentation.elapsedMs": "{ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "Opened SQL in a new console tab",
+  "studio.mcpPresentation.otherConnTitle": "{title} — {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Database: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Opened table \"{table}\" from AI"
 }

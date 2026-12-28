@@ -5022,14 +5022,22 @@ async function openFullStudio(override) {
 
   try {
     const cid = override?.connectionId ?? state.activeConnectionId
+    const presentationId =
+      typeof override?.presentationId === 'string' && override.presentationId.trim()
+        ? override.presentationId.trim()
+        : null
     const isSameActiveConn = Boolean(cid && cid === state.activeConnectionId)
-    const tbl = override?.table ?? (isSameActiveConn ? state.activeTable : null)
+    const tbl = presentationId
+      ? null
+      : (override?.table ?? (isSameActiveConn ? state.activeTable : null))
     const knownSchemas = cid ? state.availableSchemasByConn[cid] : undefined
-    let sch =
-      override?.schema ??
-      (cid ? state.selectedSchemaByConn[cid] : undefined) ??
-      (isSameActiveConn ? state.activeSchema : undefined)
+    let sch = presentationId
+      ? undefined
+      : (override?.schema ??
+          (cid ? state.selectedSchemaByConn[cid] : undefined) ??
+          (isSameActiveConn ? state.activeSchema : undefined))
     if (
+      !presentationId &&
       !override?.schema &&
       sch &&
       Array.isArray(knownSchemas) &&
@@ -5047,6 +5055,7 @@ async function openFullStudio(override) {
         ...(sch ? { schema: sch } : {}),
         ...(override?.viewMode ? { viewMode: override.viewMode } : {}),
         ...(override?.action ? { action: override.action } : {}),
+        ...(presentationId ? { presentationId } : {}),
         ...(workspaceId ? { workspaceId } : {}),
       },
       { timeoutMs: QUERY_TIMEOUT_MS }
@@ -8272,6 +8281,12 @@ const mcpCtrl = createPanelMcpController({
   isPanelActive,
   trackOrcaDisposable,
   copyText: writeTextToClipboard,
+  openStudioForPresentation: (target) => {
+    void openFullStudio({
+      connectionId: target.connectionId || undefined,
+      presentationId: target.presentationId,
+    })
+  },
 })
 mcpCtrl.bindEvents()
 
@@ -9311,6 +9326,7 @@ if (!currentHostWorkspaceId && window.orca?.host?.has?.('workspace.readContext')
 void syncOrcaTypography()
 void hydrateAiStatus()
 void mcpCtrl.hydrateStatus()
+void mcpCtrl.hydratePresentationNotice()
 void hydratePanelLogsBadge()
 if (currentHostWorkspaceId) {
   void refreshCurrentWorkspacePins(currentHostWorkspaceId)

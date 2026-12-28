@@ -26,6 +26,7 @@ const SERVER_INSTRUCTIONS =
   'Start with list_connections to discover shared profiles and capabilities. ' +
   'Use list_databases, list_schemas, list_objects, describe_object, and get_table_ddl to inspect metadata. ' +
   'Use read_sql, browse_table, count_rows, explain_query, or read_nosql for read-only inspection. ' +
+  'When the user wants to see data, use show_query_result or open_table; to hand over SQL for the user to run, use open_sql. ' +
   'write_sql and write_nosql require interactive user approval by default, unless the user explicitly enables Auto-approve write operations in Datanoa. ' +
   'Write tools are unavailable on read-only profiles; client grants and Read & Write connection policies still apply.'
 const decoder = new TextDecoder('utf-8', { fatal: true })

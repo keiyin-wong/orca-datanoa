@@ -36,7 +36,7 @@
 - **Bảng dữ liệu phong phú & Trình kiểm tra bảng:** Cuộn ảo mượt mà cho bảng dữ liệu lớn, **chỉnh sửa trực tiếp theo lô** kèm xem trước SQL, **Trình kiểm tra JSON & Giá trị**, **chế độ xem hàng chuyển vị**, **tính tổng hợp cột trực tiếp** (sum, avg, min, max, count), ghim cột, ngắt dòng ô, **tô màu có điều kiện**, **nhảy tới Khóa ngoại (`Ctrl+Click`)**, và nhập/xuất dữ liệu (`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`).
 - **Thiết kế bảng trực quan, Sơ đồ ER & Visual EXPLAIN:** Chỉnh sửa cột, chỉ mục và khóa ngoại kèm xem trước SQL migration trực tiếp; khám phá **Sơ đồ ER** tương tác (tìm kiếm, lưu bố cục, xuất `SVG`, `PNG`, `Mermaid`, `DOT`); và phân tích **Cây Visual EXPLAIN** với huy hiệu điểm nghẽn cùng gợi ý chỉ mục còn thiếu.
 - **Trợ lý AI SQL (tùy chọn bật):** Tắt theo mặc định. Kết nối OpenAI, Anthropic, Ollama hoặc Mistral (hỗ trợ chọn mô hình riêng cho gợi ý mã và phân tích) để dùng **Gợi ý mã mờ nội tuyến (`Tab`)**, **chỉnh sửa câu lệnh tại chỗ (`Alt+\`)**, **`Fix with AI`** và **Phân tích kế hoạch thực thi bằng AI**.
-- **Máy chủ MCP cục bộ (tùy chọn bật — 13 công cụ × 12 hệ CSDL):** Tắt theo mặc định. Cho phép các tác tử AI lập trình cục bộ duyệt lược đồ và chạy truy vấn theo chính sách từng kết nối (**Blocked**, **Read-Only**, **Read & Write**) kèm phê duyệt tương tác trước khi ghi dữ liệu.
+- **Máy chủ MCP cục bộ (tùy chọn bật — 16 công cụ × 12 hệ CSDL):** Tắt theo mặc định. Cho phép các tác tử AI lập trình cục bộ duyệt lược đồ và chạy truy vấn theo chính sách từng kết nối (**Blocked**, **Read-Only**, **Read & Write**) kèm phê duyệt tương tác trước khi ghi dữ liệu.
 - **Thiết kế cho quy trình làm việc hằng ngày:** **Giao diện Sáng & Tối**, trình xem **Plugin Logs** trực tiếp, **9 ngôn ngữ giao diện** (Tiếng Anh, Tiếng Việt, Tiếng Trung, Tiếng Nhật, Tiếng Hàn, Tiếng Tây Ban Nha, Tiếng Pháp, Tiếng Đức, Tiếng Bồ Đào Nha + Tự động), đường hầm SSH nhảy nhiều chặng, TLS/mTLS và lưu trữ thông tin đăng nhập trong OS Keyring.
 
 ---
@@ -106,7 +106,7 @@
 
 ## Máy chủ MCP cục bộ (Tùy chọn)
 
-Bật máy chủ MCP cục bộ tích hợp sẵn để các tác tử AI lập trình trên máy có thể kiểm tra lược đồ và chạy truy vấn trên cả 12 hệ CSDL tích hợp sẵn (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).
+Bật máy chủ MCP cục bộ tích hợp sẵn để các tác tử AI lập trình trên máy có thể kiểm tra lược đồ và chạy truy vấn trên cả 12 hệ CSDL tích hợp sẵn (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`).
 
 1. Mở **Local MCP Settings** từ menu cài đặt ở Bảng điều khiển cạnh hoặc nút **`MCP`** trên thanh trạng thái của Studio, bật máy chủ và lưu lại.
 2. Thiết lập quyền truy cập cho từng kết nối (**Blocked**, **Read-Only**, hoặc **Read & Write**) và tạo client token.
@@ -125,6 +125,8 @@ Bật máy chủ MCP cục bộ tích hợp sẵn để các tác tử AI lập 
   }
 }
 ```
+
+Với `show_query_result`, `open_sql` và `open_table`, tác tử có thể trình bày kết quả công việc trong Datanoa: kết quả truy vấn (tối đa 500 dòng), SQL trong một tab console mới mà chỉ bạn mới chạy được, hoặc một bảng với bộ lọc tùy chọn. Chúng tuân theo cùng quyền truy cập kết nối như `read_sql` và không bao giờ ghi. Datanoa chỉ giữ 20 mục gần nhất trong bộ nhớ; nếu Datanoa chưa mở, tác tử sẽ yêu cầu bạn mở.
 
 Mặc định, mọi thao tác ghi dữ liệu đều yêu cầu bạn phê duyệt trực tiếp trong Datanoa.
 

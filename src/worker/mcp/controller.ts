@@ -10,9 +10,11 @@ import {
   type McpAccessLease, type McpClientGrant,
 } from './access'
 import { McpToolError, startMcpTransport } from './transport'
+import { McpPresentationStore, type McpPresentationDraft } from './presentations'
 import {
-  McpCursorPages, buildDatabaseOperation, buildMcpToolDefinitions, getRecord, isMcpIdentifier,
-  pageLimit, serializeCatalogPage, validateToolArguments, type McpDatabaseOperation,
+  McpCursorPages, buildDatabaseOperation, buildMcpToolDefinitions, buildOpenedDraft, buildShownQuery, getRecord, isMcpIdentifier,
+  pageLimit, serializeCatalogPage, validateToolArguments,
+  type McpDatabaseOperation, type ToolOperation,
 } from './tools'
 
 export type { McpDatabaseOperation } from './tools'
@@ -149,6 +151,24 @@ function readRowCount(output: unknown): number {
   return count
 }
 
+/** The error an agent, or the page, may see. */
+function toToolError(error: unknown): unknown {
+  if (error instanceof McpAccessError) return new McpToolError(error.code)
+  if (!(error instanceof DatabaseDriverError)) return error
+  const scrubbed = scrubDriverErrorText(error.message)
+  const htmlLike = /<\/?(?:html|head|body|title|pre|div|h1|script|style|!doctype)\b/i.test(scrubbed)
+  return new McpToolError(
+    error.code,
+    htmlLike ? 'Database endpoint returned an unreadable HTTP error response' : scrubbed
+  )
+}
+
+function readSqlResult(output: unknown): { columns: string[]; rows: unknown[][]; truncated: boolean } {
+  const result = getRecord(output)
+  if (!result || !Array.isArray(result.columns) || !Array.isArray(result.rows)) throw new McpToolError('invalid_adapter_result')
+  return { columns: result.columns, rows: result.rows, truncated: result.truncated === true }
+}
+
 class LocalMcpController {
   private config = parseSettings(null)
   private status: ServerStatus = 'off'
@@ -159,6 +179,7 @@ class LocalMcpController {
   private storageRevision = 0
   private readonly stamps = new Map<string, ProfileStamp>()
   private readonly cursors = new McpCursorPages()
+  private readonly presentations = new McpPresentationStore()
   private readonly disposables: Disposable[] = []
   private access = this.createAccess()
   private tail: Promise<void>
@@ -482,6 +503,21 @@ class LocalMcpController {
       if (!isMcpIdentifier(id) || typeof approved !== 'boolean') throw new PanelRpcError('invalid_params')
       return { ok: this.access.resolve(id, context.panel.id, approved) }
     })
+    register('mcp.presentation.list', async (input) => {
+      inputRecord(input ?? {}, [])
+      const saved = new Set((await this.options.sessions.getStoredConnections()).map(({ id }) => id))
+      for (const { connectionId } of this.presentations.list()) {
+        if (!saved.has(connectionId)) this.presentations.deleteConnection(connectionId)
+      }
+      return { items: this.presentations.list() }
+    })
+    register('mcp.presentation.get', async (input) => {
+      const { id } = inputRecord(input, ['id'])
+      if (!isMcpIdentifier(id)) throw new PanelRpcError('invalid_params')
+      const connectionId = this.presentations.list().find((entry) => entry.id === id)?.connectionId
+      if (connectionId && !await this.options.sessions.findProfile(connectionId)) this.presentations.deleteConnection(connectionId)
+      return this.presentations.open(id)
+    })
   }
 
   private assertAuthenticated(subject: string, signal: AbortSignal): string {
@@ -545,29 +581,53 @@ class LocalMcpController {
     if (!isMcpIdentifier(id)) throw new McpToolError('invalid_arguments')
     if (!executor || !this.access.hasGrant(clientId, id)) throw new McpToolError('forbidden')
     const write = name === 'write_sql' || name === 'write_nosql'
-    const { profile, access, revision } = await this.getProfile(subject, id, signal, write)
+    const granted = await this.getProfile(subject, id, signal, write)
+    const { profile, revision } = granted
     if (write && !executor.canWrite(profile)) throw new McpToolError('write_unsupported')
-    const limit = pageLimit(name === 'browse_table' ? undefined : args.limit)
-    const scope = JSON.stringify([name, id, revision, limit, args.database, args.schema, args.name, args.objectType, args.types])
-    const offset = this.cursors.offset(args.cursor, subject, scope)
-    const { operation, mode, preview, destructive } = buildDatabaseOperation(profile, name, args, offset, limit)
+    const authorize = (request: Pick<ToolOperation, 'mode' | 'preview' | 'destructive'>) =>
+      this.authorize({ subject, clientId, id, signal, ...granted, ...request, markDispatched })
     try {
-      const lease = await this.access.authorize({
-        clientId, authenticatedSubject: subject, profileId: id, revision, access, profileReadOnly: !!profile.readOnly,
-        mode, preview, destructive, autoApproveWrites: this.config.autoApproveWrites === true, signal,
-      })
-      const trackedLease: McpAccessLease = {
-        assertCurrent: () => lease.assertCurrent(),
-        consumeForDispatch: () => {
-          lease.consumeForDispatch()
-          markDispatched?.()
-        },
-        isDispatched: () => lease.isDispatched(),
+      if (name === 'open_sql' || name === 'open_table') {
+        const draft = buildOpenedDraft(profile, name, args)
+        const { lease } = await authorize({ mode: 'read', preview: name })
+        lease.assertCurrent()
+        const presentation = await this.present(draft, signal)
+        return name === 'open_sql'
+          ? { ...presentation, executed: false, message: 'Datanoa did not run this SQL; only the user can run it. ' + presentation.message }
+          : { ...presentation, message: 'No rows are returned to you. ' + presentation.message }
       }
-      const current = await this.getProfile(subject, id, signal, write)
-      trackedLease.assertCurrent()
-      const output = await executor.execute(current.profile, operation, trackedLease, signal)
-      if (mode === 'read') trackedLease.assertCurrent()
+      if (name === 'show_query_result') {
+        const { built, agentRows, draft } = buildShownQuery(profile, args)
+        const { lease, current } = await authorize(built)
+        const started = performance.now()
+        const output = await executor.execute(current, built.operation, lease, signal).catch((error: unknown) => {
+          // Shown only while the client may still use this connection, and not when it cancelled
+          lease.assertCurrent()
+          const failure = toToolError(error)
+          const text = failure instanceof McpToolError ? failure.safeMessage || failure.code : 'tool_failed'
+          this.addPresentation({ ...draft, error: text })
+          throw failure
+        })
+        lease.assertCurrent()
+        const { columns, rows, truncated } = readSqlResult(output)
+        const elapsedMs = Math.round(performance.now() - started)
+        const { message, ...presentation } = await this.present(
+          { ...draft, result: { columns, rows, rowCount: rows.length, truncated, elapsedMs } }, signal,
+        )
+        const own = rows.slice(0, agentRows)
+        return {
+          columns, rows: own, rowCount: own.length, truncated: truncated || rows.length > own.length,
+          presentation, message,
+        }
+      }
+      const limit = pageLimit(name === 'browse_table' ? undefined : args.limit)
+      const scope = JSON.stringify([name, id, revision, limit, args.database, args.schema, args.name, args.objectType, args.types])
+      const offset = this.cursors.offset(args.cursor, subject, scope)
+      const built = buildDatabaseOperation(profile, name, args, offset, limit)
+      const { operation, mode } = built
+      const { lease, current } = await authorize(built)
+      const output = await executor.execute(current, operation, lease, signal)
+      if (mode === 'read') lease.assertCurrent()
       if (name === 'count_rows') return { rowCount: readRowCount(output), table: args.table }
       if (operation.kind !== 'schemas' && operation.kind !== 'objects' && operation.kind !== 'describe') return output
       const { items, hasMore } = serializeCatalogPage(operation, output)
@@ -575,16 +635,51 @@ class LocalMcpController {
       const filtered = types ? items.filter((item) => 'kind' in item && types.some((type) => type === item.kind)) : items
       return { items: filtered, nextCursor: hasMore ? this.cursors.next(subject, scope, offset + items.length) : null }
     } catch (error) {
-      if (error instanceof McpAccessError) throw new McpToolError(error.code)
-      if (error instanceof DatabaseDriverError) {
-        const scrubbed = scrubDriverErrorText(error.message)
-        const htmlLike = /<\/?(?:html|head|body|title|pre|div|h1|script|style|!doctype)\b/i.test(scrubbed)
-        throw new McpToolError(
-          error.code,
-          htmlLike ? 'Database endpoint returned an unreadable HTTP error response' : scrubbed
-        )
-      }
-      throw error
+      throw toToolError(error)
+    }
+  }
+
+  private async authorize({ subject, clientId, id, signal, profile, access, revision, mode, preview, destructive, markDispatched }: {
+    subject: string; clientId: string; id: string; signal: AbortSignal
+    profile: ConnectionProfile; access: AccessMode; revision: number
+    markDispatched?: () => void
+  } & Pick<ToolOperation, 'mode' | 'preview' | 'destructive'>): Promise<{ lease: McpAccessLease; current: ConnectionProfile }> {
+    const lease = await this.access.authorize({
+      clientId, authenticatedSubject: subject, profileId: id, revision, access, profileReadOnly: !!profile.readOnly,
+      mode, preview, destructive, autoApproveWrites: this.config.autoApproveWrites === true, signal,
+    })
+    const current = await this.getProfile(subject, id, signal, mode === 'write')
+    lease.assertCurrent()
+    return {
+      current: current.profile,
+      lease: {
+        assertCurrent: () => lease.assertCurrent(),
+        consumeForDispatch: () => {
+          lease.consumeForDispatch()
+          markDispatched?.()
+        },
+        isDispatched: () => lease.isDispatched(),
+      },
+    }
+  }
+
+  private addPresentation(draft: McpPresentationDraft): string {
+    const { id, kind, connectionId } = this.presentations.add(draft)
+    this.options.orca.panels.post('mcp.presentation.added', { id, kind, connectionId })
+    return id
+  }
+
+  /**
+   * Orca has no way to open an editor or panel in the background (`editor.open` shows the tab),
+   * so with no view open the entry waits and the agent is told to ask the user.
+   */
+  private async present(draft: McpPresentationDraft, signal: AbortSignal) {
+    const id = this.addPresentation(draft)
+    const shown = await this.presentations.waitForView(id, signal)
+    return {
+      id, shown,
+      message: shown ? 'Sent to the open Datanoa view.'
+        : 'No open Datanoa view picked this up. Datanoa keeps it for now: ask the user to open Datanoa to see it.',
     }
   }
 
@@ -592,6 +687,7 @@ class LocalMcpController {
     if (this.disposed) return
     this.disposed = true
     this.invalidateProfiles()
+    this.presentations.clear()
     this.access.dispose()
     for (const disposable of this.disposables.splice(0)) disposable.dispose()
     const listener = this.listener

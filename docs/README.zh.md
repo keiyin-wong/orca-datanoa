@@ -36,7 +36,7 @@
 - **强大数据网格与表检查器：** 面向大表的流畅虚拟滚动、带 SQL 预览的**暂存内联编辑**、**JSON 与值检查器**、**转置行视图**、**实时列聚合**（sum、avg、min、max、count）、列固定、单元格换行、**条件高亮**、**外键跳转（`Ctrl+Click`）**，以及数据导入/导出（`CSV`、`TSV`、`JSON`、`NDJSON`、`SQL`、`Markdown`）。
 - **可视化表设计器、ER 图与可视化 EXPLAIN：** 编辑列、索引与外键并实时预览迁移 SQL；探索交互式 **ER 图**（支持搜索、保存布局，导出为 `SVG`、`PNG`、`Mermaid`、`DOT`）；查看带有瓶颈标记和缺失索引提示的 **Visual EXPLAIN 树**。
 - **按需启用的 AI SQL 助手：** 默认关闭。支持接入 OpenAI、Anthropic、Ollama 或 Mistral（可为补全与分析分别配置模型），提供**内联幽灵补全（`Tab`）**、**内联语句编辑（`Alt+\`）**、**`Fix with AI`** 以及 **AI 执行计划分析**。
-- **按需启用的本地 MCP 服务器（13 个工具 × 12 款引擎）：** 默认关闭。让本地 AI 编程代理在逐连接访问策略（**Blocked**、**Read-Only**、**Read & Write**）与交互式写入审批保护下浏览表结构并执行查询。
+- **按需启用的本地 MCP 服务器（16 个工具 × 12 款引擎）：** 默认关闭。让本地 AI 编程代理在逐连接访问策略（**Blocked**、**Read-Only**、**Read & Write**）与交互式写入审批保护下浏览表结构并执行查询。
 - **贴合日常工作流：** **浅色与深色主题**、实时 **Plugin Logs** 日志查看器、**9 种界面语言**（英语、越南语、中文、日语、韩语、西班牙语、法语、德语、葡萄牙语 + 自动）、多跳 SSH 隧道、TLS/mTLS 以及操作系统钥匙串凭据存储。
 
 ---
@@ -106,7 +106,7 @@
 
 ## 本地 MCP 服务器（可选）
 
-启用内置本地 MCP 服务器，让本地 AI 编程代理跨全部 12 款内置引擎检查表结构并运行查询（`list_connections`、`list_databases`、`list_schemas`、`list_objects`、`describe_object`、`get_table_ddl`、`browse_table`、`count_rows`、`explain_query`、`read_sql`、`write_sql`、`read_nosql`、`write_nosql`）。
+启用内置本地 MCP 服务器，让本地 AI 编程代理跨全部 12 款内置引擎检查表结构并运行查询（`list_connections`、`list_databases`、`list_schemas`、`list_objects`、`describe_object`、`get_table_ddl`、`browse_table`、`count_rows`、`explain_query`、`read_sql`、`show_query_result`、`open_sql`、`open_table`、`write_sql`、`read_nosql`、`write_nosql`）。
 
 1. 从侧边栏设置菜单或 Studio 状态栏的 **`MCP`** 按钮打开 **Local MCP Settings**，启用服务器并保存。
 2. 按连接设置访问权限（**Blocked**、**Read-Only** 或 **Read & Write**）并生成客户端令牌。
@@ -125,6 +125,8 @@
   }
 }
 ```
+
+通过 `show_query_result`、`open_sql` 和 `open_table`，代理可以在 Datanoa 中展示其工作：查询结果（最多 500 行）、仅您可以运行的新控制台标签页中的 SQL，或带可选筛选条件的表。它们遵循与 `read_sql` 相同的连接访问权限，且绝不写入。Datanoa 仅在内存中保留最近 20 条；如果 Datanoa 未打开，代理会请您打开它。
 
 默认情况下，每一次写入操作都需要你在 Datanoa 内交互确认批准。
 

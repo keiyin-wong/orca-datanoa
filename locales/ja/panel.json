@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "サーバーとエンドポイント",
   "panel.mcp.endpointCopied": "エンドポイントをクリップボードにコピーしました。",
   "panel.mcp.guideTitle": "クライアント設定例 (JSON) とツール",
-  "panel.mcp.guideSummary": "13ツール",
+  "panel.mcp.guideSummary": "16ツール",
   "panel.mcp.snippetLabel": "MCPクライアント設定 (mcpServers)",
   "panel.mcp.copyJsonBtn": "JSONをコピー",
   "panel.mcp.configCopied": "JSON設定をクリップボードにコピーしました。",
-  "panel.mcp.guideToolsRule": "13個のツールを提供: 接続・スキーマ取得、テーブル参照、行数カウント、EXPLAIN、SQL読み書き、構造化されたMongoDB/Redis読み書き。",
+  "panel.mcp.guideToolsRule": "16個のツールを提供: 接続・スキーマ取得、テーブル参照、行数カウント、EXPLAIN、SQL読み書き、結果・SQL・テーブルのDatanoaでの表示、構造化されたMongoDB/Redis読み書き。",
   "panel.mcp.guideApprovalRule": "既定では、書き込み操作にサイドパネルまたはフルスクリーン Studio での対話式承認が必要です（45 秒タイムアウト、拒否または期限切れで 60 秒のクールダウン）。自動承認は既定でオフです。",
   "panel.mcp.guideEligibilityRule": "Workspace Scope 固定、SSHトンネル、カスタムオプションなしの保存済みグローバル接続で12種類の組み込みエンジンに対応します。",
   "panel.mcp.profilesCaption": "MCPクライアントへ割り当てる前に、接続ごとのアクセス権限を設定してください。",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "この新しい接続を既存の Local MCP クライアントにすぐ追加します。スキップしても後から Local MCP 設定で更新できます。",
   "panel.mcp.connMcpIneligibleHint": "この接続構成は Local MCP の対象外です（{reason}）。",
   "panel.mcp.connMcpAddedNotice": "接続を保存し、{count} 件の MCP クライアントに追加しました。",
-  "panel.mcp.connMcpAddPartialWarn": "接続は保存されましたが、Local MCP クライアントのアクセス更新に失敗しました。Local MCP 設定から更新できます。"
+  "panel.mcp.connMcpAddPartialWarn": "接続は保存されましたが、Local MCP クライアントのアクセス更新に失敗しました。Local MCP 設定から更新できます。",
+  "panel.mcp.presentationReady": "AI の結果を表示できます",
+  "panel.mcp.presentationOpenTitle": "Studio で AI の結果を開く"
 }

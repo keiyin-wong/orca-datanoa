@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "模板",
   "studio.toolbar.templatesTitle": "实时模板 (SQL 片段)",
   "studio.cmd.liveTemplates": "实时模板...",
-  "studio.shortcuts.sqlLiveTemplate": "展开实时模板或跳转占位符"
+  "studio.shortcuts.sqlLiveTemplate": "展开实时模板或跳转占位符",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "未读的 AI 标签页",
+  "studio.mcpPresentation.openInSqlConsole": "在 SQL 控制台中打开",
+  "studio.mcpPresentation.readOnly": "只读",
+  "studio.mcpPresentation.firstNRowsOnly": "仅显示前 {count} 行",
+  "studio.mcpPresentation.queryError": "查询错误",
+  "studio.mcpPresentation.elapsedMs": "耗时 {ms}ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "已在新控制台标签页中打开 SQL",
+  "studio.mcpPresentation.otherConnTitle": "{title}（{connection}）",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "数据库：{database}",
+  "studio.mcpPresentation.tableOpenedStatus": "已打开来自 AI 的表“{table}”"
 }

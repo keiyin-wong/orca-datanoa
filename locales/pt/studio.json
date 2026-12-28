@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "Modelos",
   "studio.toolbar.templatesTitle": "Modelos dinâmicos (snippets SQL)",
   "studio.cmd.liveTemplates": "Modelos dinâmicos...",
-  "studio.shortcuts.sqlLiveTemplate": "Expandir modelo dinâmico ou alternar entre marcadores"
+  "studio.shortcuts.sqlLiveTemplate": "Expandir modelo dinâmico ou alternar entre marcadores",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "Aba de IA não lida",
+  "studio.mcpPresentation.openInSqlConsole": "Abrir no console SQL",
+  "studio.mcpPresentation.readOnly": "Somente leitura",
+  "studio.mcpPresentation.firstNRowsOnly": "Apenas as primeiras {count} linhas",
+  "studio.mcpPresentation.queryError": "Erro na consulta",
+  "studio.mcpPresentation.elapsedMs": "{ms} ms",
+  "studio.mcpPresentation.openedInConsoleStatus": "SQL aberto em uma nova aba do console",
+  "studio.mcpPresentation.otherConnTitle": "{title} — {connection}",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "Banco de dados: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "Tabela \"{table}\" aberta pela IA"
 }

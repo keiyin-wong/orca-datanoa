@@ -184,7 +184,8 @@ export function createExplorerLayoutIconSvg(collapsed: boolean): SVGElement {
 export function createStudioDomTree(
   initialPageSize: number,
   mountTransactionToolbar: (parent: HTMLElement) => void,
-  valueInspectorEl: HTMLElement
+  valueInspectorEl: HTMLElement,
+  aiResultPanelEl?: HTMLElement
 ): StudioDomRefs {
   const rootEl = document.createElement('div')
   rootEl.className = 'datanoa-editor-root'
@@ -1009,6 +1010,9 @@ export function createStudioDomTree(
   mainViewEl.appendChild(tableTopbarEl)
   mainViewEl.appendChild(sqlToolbarEl)
   mainViewEl.appendChild(consoleTabsBarEl)
+  if (aiResultPanelEl) {
+    mainViewEl.appendChild(aiResultPanelEl)
+  }
   mainViewEl.appendChild(sqlAreaEl)
   mainViewEl.appendChild(splitResizerEl)
   mainViewEl.appendChild(historyDrawerEl)

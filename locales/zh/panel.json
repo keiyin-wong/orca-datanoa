@@ -1113,11 +1113,11 @@
   "panel.mcp.serverCardTitle": "服务器与端点",
   "panel.mcp.endpointCopied": "已将端点复制到剪贴板。",
   "panel.mcp.guideTitle": "快速客户端配置 (JSON) 与工具",
-  "panel.mcp.guideSummary": "13 个工具",
+  "panel.mcp.guideSummary": "16 个工具",
   "panel.mcp.snippetLabel": "MCP 客户端配置 (mcpServers)",
   "panel.mcp.copyJsonBtn": "复制 JSON",
   "panel.mcp.configCopied": "已将 JSON 配置复制到剪贴板。",
-  "panel.mcp.guideToolsRule": "提供 13 个工具：连接与架构发现、表浏览、行数统计、EXPLAIN、SQL 读写以及结构化 MongoDB/Redis 读写。",
+  "panel.mcp.guideToolsRule": "提供 16 个工具：连接与架构发现、表浏览、行数统计、EXPLAIN、SQL 读写、在 Datanoa 中显示结果、SQL 和表，以及结构化 MongoDB/Redis 读写。",
   "panel.mcp.guideApprovalRule": "默认情况下，写入变更需要侧边栏或全屏 Studio 交互式审批（45 秒超时；拒绝或超时后会触发 60 秒冷却）。自动批准默认关闭。",
   "panel.mcp.guideEligibilityRule": "支持 12 种内置引擎的已保存全局连接，且不能包含 Workspace Scope 绑定、SSH 隧道或自定义选项。",
   "panel.mcp.profilesCaption": "在将连接分配给 MCP 客户端前，请先设置各连接的访问权限。",
@@ -1312,5 +1312,7 @@
   "panel.mcp.connMcpCaption": "立即将此新连接添加到现有的 Local MCP 客户端。您也可以跳过并在之后前往 Local MCP 设置更新客户端。",
   "panel.mcp.connMcpIneligibleHint": "此连接配置不符合 Local MCP 条件（{reason}）。",
   "panel.mcp.connMcpAddedNotice": "连接已保存并添加到 {count} 个 MCP 客户端。",
-  "panel.mcp.connMcpAddPartialWarn": "连接已保存，但未能更新 Local MCP 客户端访问权限。您可以在 Local MCP 设置中手动更新。"
+  "panel.mcp.connMcpAddPartialWarn": "连接已保存，但未能更新 Local MCP 客户端访问权限。您可以在 Local MCP 设置中手动更新。",
+  "panel.mcp.presentationReady": "AI 结果已就绪",
+  "panel.mcp.presentationOpenTitle": "在 Studio 中打开 AI 结果"
 }

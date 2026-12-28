@@ -1,6 +1,6 @@
 import { sanitizeFilterClause } from '../../drivers/common/sql-lexer'
 import { quoteIdentifier, quoteQualifiedTable } from '../../drivers/common/update-builder'
-import { gateReadSql, type McpSqlDialect } from './statement-gate'
+import { gateReadSql, gateTableFilter, type McpSqlDialect } from './statement-gate'
 import { McpToolError } from './transport'
 
 interface TableQuery {
@@ -102,6 +102,18 @@ export function buildBrowseTableQuery(params: BrowseQuery): string {
     : ' LIMIT ' + limit + ' OFFSET ' + offset
   return validateReadQuery('SELECT ' + projection + ' FROM ' + tableReference(params) +
     filterSql(where, dialect) + orderSql(orderBy, dialect) + pagination, dialect)
+}
+
+/** Checks a filter Datanoa's grid will run, with the gate a full statement gets, and returns it cleaned up. */
+export function checkTableFilter(params: TableQuery & { orderBy?: string }): { where?: string; orderBy?: string } {
+  const orderBy = params.orderBy?.trim() || undefined
+  buildBrowseTableQuery({ ...params, orderBy })
+  const where = sanitizeFilterClause(params.where, params.dialect)
+  if (where) {
+    const checked = gateTableFilter(where, params.dialect)
+    if (!checked.ok) throw new McpToolError(checked.code, checked.reason)
+  }
+  return { ...(where ? { where } : {}), ...(orderBy ? { orderBy } : {}) }
 }
 
 export function buildCountRowsQuery(params: TableQuery): string {

@@ -1541,5 +1541,17 @@
   "studio.toolbar.templates": "テンプレート",
   "studio.toolbar.templatesTitle": "ライブテンプレート (SQL スニペット)",
   "studio.cmd.liveTemplates": "ライブテンプレート...",
-  "studio.shortcuts.sqlLiveTemplate": "ライブテンプレートを展開またはプレースホルダ移動"
+  "studio.shortcuts.sqlLiveTemplate": "ライブテンプレートを展開またはプレースホルダ移動",
+  "studio.mcpPresentation.badge": "AI",
+  "studio.mcpPresentation.unreadAria": "未読の AI タブ",
+  "studio.mcpPresentation.openInSqlConsole": "SQL コンソールで開く",
+  "studio.mcpPresentation.readOnly": "読み取り専用",
+  "studio.mcpPresentation.firstNRowsOnly": "先頭 {count} 行のみ",
+  "studio.mcpPresentation.queryError": "クエリエラー",
+  "studio.mcpPresentation.elapsedMs": "{ms} ミリ秒",
+  "studio.mcpPresentation.openedInConsoleStatus": "新しいコンソールタブで SQL を開きました",
+  "studio.mcpPresentation.otherConnTitle": "{title}（{connection}）",
+  "studio.mcpPresentation.sqlLabel": "SQL",
+  "studio.mcpPresentation.databaseLabel": "データベース: {database}",
+  "studio.mcpPresentation.tableOpenedStatus": "AI からテーブル「{table}」を開きました"
 }

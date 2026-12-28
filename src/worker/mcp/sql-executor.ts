@@ -11,7 +11,7 @@ import type { ConnectionProfile } from '../../protocol'
 import type { McpAccessLease } from './access'
 import { formatMcpSqlResult, mcpCatalogPage, mcpJsonValue } from './result'
 import { gateReadSql, gateWriteSql, type McpSqlDialect } from './statement-gate'
-import type { McpDatabaseOperation } from './tools'
+import { checkMcpDatabase, type McpDatabaseOperation } from './tools'
 import { McpToolError } from './transport'
 
 type SqlRequest = Exclude<McpDatabaseOperation, { kind: 'nosql' }>
@@ -87,10 +87,6 @@ export function canUseMcpSqlProfile(profile: ConnectionProfile): boolean {
     (profile.host === undefined || Boolean(profile.host.trim()))
 }
 
-function crossDatabase(dialect: NetworkDialect): boolean {
-  return dialect === 'mysql' || dialect === 'mariadb' || dialect === 'clickhouse' || dialect === 'mssql'
-}
-
 function statementRequest(request: SqlRequest): request is StatementRequest {
   return request.kind === 'readSql' || request.kind === 'writeSql' || request.kind === 'explain'
 }
@@ -110,15 +106,7 @@ export function validateMcpSqlRequest(profile: ConnectionProfile, request: SqlRe
   if (request.kind === 'writeSql' && profile.readOnly) throw new McpToolError('write_unsupported')
   if ('database' in request && request.database !== undefined) {
     if (!request.database.trim() || /[\x00-\x1f\x7f]/.test(request.database)) throw new McpToolError('INVALID_PARAMS')
-    const allowedSingleDb =
-      dialect === 'd1'
-        ? [profile.database, profile.d1DatabaseId, ...(profile.database || profile.d1DatabaseId ? [] : ['default'])].filter(Boolean)
-        : dialect === 'libsql'
-          ? [profile.database.trim() || 'main']
-          : [profile.database]
-    if (!crossDatabase(dialect) && !allowedSingleDb.includes(request.database)) {
-      throw new McpToolError('INVALID_PARAMS', 'Select the connection database for this adapter')
-    }
+    checkMcpDatabase(profile, request.database)
   }
   if ('limit' in request && (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 50 ||
     !Number.isSafeInteger(request.offset) || request.offset < 0)) throw new McpToolError('INVALID_PARAMS')

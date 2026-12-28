@@ -36,7 +36,7 @@
 - **高機能データグリッド & テーブルインスペクター:** 大規模テーブル向けの滑らかな仮想スクロール、SQL プレビュー付きの**ステージングインライン編集**、**JSON & バリューインスペクター**、**転置行ビュー**、**リアルタイム列集計**（sum, avg, min, max, count）、列の固定、セル折り返し、**条件付きハイライト**、**外部キージャンプ（`Ctrl+Click`）**、各種インポート／エクスポート（`CSV`, `TSV`, `JSON`, `NDJSON`, `SQL`, `Markdown`）。
 - **ビジュアルテーブルデザイナー、ER 図 & Visual EXPLAIN:** カラム・インデックス・外部キーを編集しながらマイグレーション SQL をリアルタイムにプレビュー。検索やレイアウト保存、`SVG` / `PNG` / `Mermaid` / `DOT` 出力に対応したインタラクティブな **ER 図**、ボトルネックバッジと不足インデックスのヒントを表示する **Visual EXPLAIN ツリー**を搭載。
 - **オプトイン AI SQL アシスタント:** デフォルトで無効。OpenAI、Anthropic、Ollama、Mistral に接続でき（補完用と分析用で別モデルを指定可能）、**インラインゴースト補完（`Tab`）**、**インライン SQL 編集（`Alt+\`）**、**`Fix with AI`**、**AI 実行計画分析**を利用できます。
-- **オプトイン ローカル MCP サーバー（13 ツール × 12 エンジン）:** デフォルトで無効。接続ごとのアクセスポリシー（**Blocked**、**Read-Only**、**Read & Write**）と対話型の書き込み承認のもとで、ローカルの AI コーディングエージェントからスキーマ参照やクエリ実行が行えます。
+- **オプトイン ローカル MCP サーバー（16 ツール × 12 エンジン）:** デフォルトで無効。接続ごとのアクセスポリシー（**Blocked**、**Read-Only**、**Read & Write**）と対話型の書き込み承認のもとで、ローカルの AI コーディングエージェントからスキーマ参照やクエリ実行が行えます。
 - **日々の開発ワークフローに最適化:** **ライト & ダークテーマ**、リアルタイム **Plugin Logs** ビューアー、**9 言語の UI**（英語、ベトナム語、中国語、日本語、韓国語、スペイン語、フランス語、ドイツ語、ポルトガル語 + 自動）、マルチホップ SSH ジャンプトンネル、TLS/mTLS、OS キーリングによる認証情報管理。
 
 ---
@@ -106,7 +106,7 @@
 
 ## ローカル MCP サーバー（オプション）
 
-組み込みのローカル MCP サーバーを有効にすると、ローカルの AI コーディングエージェントが全 12 種類の組み込みエンジンでスキーマ確認やクエリ実行を行えます（`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`）。
+組み込みのローカル MCP サーバーを有効にすると、ローカルの AI コーディングエージェントが全 12 種類の組み込みエンジンでスキーマ確認やクエリ実行を行えます（`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `show_query_result`, `open_sql`, `open_table`, `write_sql`, `read_nosql`, `write_nosql`）。
 
 1. サイドパネルの設定メニューまたは Studio ステータスバーの **`MCP`** ボタンから **Local MCP Settings** を開き、サーバーを有効にして保存します。
 2. 接続ごとにアクセス権（**Blocked**、**Read-Only**、または **Read & Write**）を設定し、クライアントトークンを生成します。
@@ -125,6 +125,8 @@
   }
 }
 ```
+
+`show_query_result`、`open_sql`、`open_table` を使うと、エージェントは作業内容を Datanoa に表示できます。クエリ結果（最大 500 行）、ユーザーだけが実行できる新しいコンソールタブの SQL、または任意のフィルター付きのテーブルです。接続ごとのアクセスは `read_sql` と同じで、書き込みは一切行いません。Datanoa は最新の 20 件をメモリ内にのみ保持します。Datanoa が開いていない場合、エージェントは開くよう依頼します。
 
 デフォルトでは、すべての書き込み操作に Datanoa 内での対話的な承認が必要です。
 
