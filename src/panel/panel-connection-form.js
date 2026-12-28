@@ -29,6 +29,7 @@ import {
   openPanelFilePickerModal,
   writeTextToClipboard,
 } from './panel-utils.js'
+import { createJumpServerLoginFields } from '../shared-jumpserver-ui.js'
 import { formatNumber, t, tp } from '../shared-i18n.js'
 
 function deriveSmartSqliteConnName(filePath) {
@@ -870,6 +871,20 @@ export function createPanelConnectionFormController(ctx) {
     }
   }
 
+  const loginFields = createJumpServerLoginFields({
+    requestPlugin: rpc,
+    userInput: $('formUser'),
+    passwordInput: $('formPassword'),
+    userLabel: $('formUser').closest('.field').querySelector('.field-label'),
+    passwordLabel: $('formPassword').closest('.field').querySelector('.field-label'),
+    userLabelKey: 'panel.form.userLabel',
+    passwordLabelKey: 'panel.form.passwordLabel',
+    onTargetChanged: () => clearStoredSecretFlags(),
+    onEdited: () => savePanelViewState?.(),
+    classes: { field: 'field', label: 'field-label', input: 'input', select: 'select' },
+  })
+  $('jumpServerLogin').replaceWith(loginFields.root)
+
   function clearStoredSecretFlags() {
     state.formHadPassword = false
     state.formHadAuthToken = false
@@ -985,6 +1000,7 @@ export function createPanelConnectionFormController(ctx) {
       state.formSslRejectUnauthorized = defaultSsl ? true : undefined
       state.formSslTouched = false
     }
+    loginFields.setDriver(valid, applyDefaults)
     syncSslVerifyUi()
     renderDiscoveredItems()
     syncPanelEngineCapNote()
@@ -1576,6 +1592,7 @@ export function createPanelConnectionFormController(ctx) {
     $('formRedisDb').value = '0'
     $('formPassword').value = ''
     $('formPassword').placeholder = t('common.optional')
+    loginFields.load(null)
     $('formSsl').checked = false
     if ($('formTlsServername')) $('formTlsServername').value = ''
     if ($('formSslCaPath')) $('formSslCaPath').value = ''
@@ -1696,6 +1713,7 @@ export function createPanelConnectionFormController(ctx) {
       $('formHost').value = hostValue
       $('formPort').value = String(profile.port || ENGINE_BY_ID[driver].defaultPort)
       $('formUser').value = profile.user || ''
+      loginFields.load(profile, mode === 'edit')
       const isCloudAutoSsl =
         profile.ssl === undefined &&
         profile.sslMode !== 'disable' &&
@@ -1871,6 +1889,7 @@ export function createPanelConnectionFormController(ctx) {
       workspaceScope,
     }
 
+    loginFields.apply(profile)
     if (driver === 'redis') {
       const rdb = Number.parseInt($('formRedisDb').value || '0', 10)
       profile.redisDb = Number.isFinite(rdb) && rdb >= 0 && rdb <= 15 ? rdb : 0
@@ -2193,6 +2212,7 @@ export function createPanelConnectionFormController(ctx) {
           ? scrubNetworkFormUrl(p.url).trim().toLowerCase()
           : ''
       const wasDuplicate = Boolean(state.sourceSecretConnId)
+      loginFields.usePassword()
       const wasEditing = Boolean(state.editingId)
       const targetChanged =
         driver !== prevDriver ||
@@ -2498,6 +2518,7 @@ export function createPanelConnectionFormController(ctx) {
     } else {
       $('uriInput').value = ''
     }
+    loginFields.usePassword()
     $('formPassword').value = ''
     $('formPassword').placeholder = item.passwordFromFile
       ? t('panel.form.passwordRequiredFilePlaceholder', { value: item.passwordFromFile })
@@ -2962,6 +2983,11 @@ export function createPanelConnectionFormController(ctx) {
     if (state.formDriver === 'sqlite' || state.formDriver === 'duckdb' || state.formDriver === 'libsql') {
       return true
     }
+    const missing = loginFields.validate()
+    if (missing) {
+      showFormNotice(missing, 'danger')
+      return false
+    }
     const typedPassword = $('formPassword').value
     if (state.placeholderPasswordPending && !typedPassword) {
       showFormNotice(t('panel.form.passwordRequiredPrompt'), 'danger')
@@ -2999,6 +3025,7 @@ export function createPanelConnectionFormController(ctx) {
   }
 
   function refreshLocale() {
+    loginFields.refreshLocale()
     const grid = $('engineGrid')
     if (grid) {
       const builtinGroup = grid.querySelector('[data-engine-group="builtin"]')
@@ -3143,6 +3170,7 @@ export function createPanelConnectionFormController(ctx) {
 
   return {
     initStaticSelectors,
+    loginFields,
     setFormColorTag,
     setFormDriver,
     syncSslVerifyUi,

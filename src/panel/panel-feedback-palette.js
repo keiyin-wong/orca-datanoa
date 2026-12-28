@@ -36,6 +36,7 @@ export function createPanelFeedbackAndPaletteController(ctx) {
     openSqlFindReplace,
     openSavedQueriesModal,
     openLiveTemplatesModal,
+    openJumpServerModal,
     openCreateTableModal,
     refreshConnections,
     copyText,
@@ -263,6 +264,16 @@ export function createPanelFeedbackAndPaletteController(ctx) {
               run: () => {
                 openLiveTemplatesModal()
               },
+            },
+          ]
+        : []),
+      ...(typeof openJumpServerModal === 'function'
+        ? [
+            {
+              label: t('shared.jumpserver.menu'),
+              kbd: 'JumpServer', // i18n-ignore: Product name
+              keywords: 'jumpserver account login import connections json', // i18n-ignore: English search aliases
+              run: () => openJumpServerModal(),
             },
           ]
         : []),

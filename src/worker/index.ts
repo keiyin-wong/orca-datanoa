@@ -11,6 +11,7 @@ import { createMcpDatabaseExecutor } from './mcp/database'
 import { registerAiHandlers, type AiHandlersController } from './rpc-ai'
 import { registerConnectionHandlers, type ConnectionHandlersController } from './rpc-connections'
 import { registerDataAndSchemaHandlers } from './rpc-data-schema'
+import { registerJumpServerHandlers, type JumpServerController } from './rpc-jumpserver'
 import { registerLiveTemplateHandlers } from './rpc-live-templates'
 import { registerQueryAndTxHandlers } from './rpc-query-tx'
 import { SchemaCatalog } from './schema-catalog'
@@ -69,6 +70,7 @@ let currentAiController: AiHandlersController | null = null
 let currentTxOwnership: TxOwnershipController | null = null
 let currentConnController: ConnectionHandlersController | null = null
 let currentMcpController: ReturnType<typeof createLocalMcpController> | null = null
+let currentJumpServer: JumpServerController | null = null
 let currentLogBuffer: WorkerLogBuffer | null = null
 let prevTeardownPromise: Promise<void> = Promise.resolve()
 let activationGeneration = 0
@@ -81,6 +83,7 @@ function captureAndResetWorkerHandles() {
     aiController: currentAiController,
     connController: currentConnController,
     mcpController: currentMcpController,
+    jumpServer: currentJumpServer,
     txOwnership: currentTxOwnership,
     copyImportRegistry: currentCopyImportRegistry,
     schemaCatalog: currentSchemaCatalog,
@@ -95,6 +98,7 @@ function captureAndResetWorkerHandles() {
   currentAiController = null
   currentConnController = null
   currentMcpController = null
+  currentJumpServer = null
   currentTxOwnership = null
   currentCopyImportRegistry = null
   currentSchemaCatalog = null
@@ -119,6 +123,7 @@ async function disposeCapturedHandles(
   prev.connController?.clearDetectedCandidates()
   prev.txOwnership?.clearAll()
   await prev.mcpController?.dispose()
+  await prev.jumpServer?.dispose()
   await prev.copyImportRegistry?.dispose()
   prev.schemaCatalog?.dispose()
   await prev.tableDisplayStateStore?.flush()
@@ -259,7 +264,7 @@ export default function activate(rawOrca: OrcaWorkerApi): void {
   })
   currentAiController = aiController
 
-  currentConnController = registerConnectionHandlers({
+  const connController = registerConnectionHandlers({
     orca,
     registerHandler,
     sessionManager,
@@ -270,6 +275,14 @@ export default function activate(rawOrca: OrcaWorkerApi): void {
     erLayoutStateStore,
     studioTabRegistry,
     studioOpenIntents,
+  })
+  currentConnController = connController
+  currentJumpServer = registerJumpServerHandlers({
+    orca,
+    registerHandler,
+    sessionManager,
+    saveConnection: connController.saveConnection,
+    beforeLoad: () => waitForPrevTeardown,
   })
   registerDataAndSchemaHandlers({
     orca,

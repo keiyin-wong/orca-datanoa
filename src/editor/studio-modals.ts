@@ -108,6 +108,7 @@ export interface StudioCommandPaletteContext extends StudioModalMountContext {
   openLanguagePicker?: () => void
   openSavedQueriesModal?: () => void
   openLiveTemplatesModal?: () => void
+  openJumpServerModal?: () => void
   onThemeToggled?: (isLight: boolean) => void
 }
 
@@ -874,6 +875,16 @@ export function openStudioCommandPalette(ctx: StudioCommandPaletteContext): void
             category: commandCategory,
             searchText: 'Live Templates SQL Snippets Abbreviations live templates snippets abbreviations tab expand',
             run: () => ctx.openLiveTemplatesModal?.(),
+          },
+        ]
+      : []),
+    ...(ctx.openJumpServerModal
+      ? [
+          {
+            label: t('shared.jumpserver.menu'),
+            category: commandCategory,
+            searchText: 'JumpServer account login import connections json',
+            run: () => ctx.openJumpServerModal?.(),
           },
         ]
       : []),

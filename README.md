@@ -103,6 +103,39 @@
 
 ---
 
+## JumpServer Login (MySQL & Oracle)
+
+For databases that are only reachable with temporary JumpServer credentials:
+
+1. Open **JumpServer account and import** from the Side Panel settings menu or the Command Palette (Side Panel or Studio). Enter the address, user name, password, and OTP seed; Datanoa computes the 6-digit code.
+2. In a MySQL or Oracle connection, set **Login** to **JumpServer** and enter the asset ID and account. Host, port, and database are those of the database endpoint JumpServer gives you.
+
+Connections to the same asset and account share one temporary login, which is renewed when it expires or is refused. After a refused login Datanoa sends nothing to JumpServer for 10 minutes (one minute after a network error), so the account is not locked; **Log in again** retries at once. New JumpServer connections are **Blocked** for MCP clients until you allow them.
+
+Several connections can be added from a JSON file:
+
+```json
+{
+  "jumpServerUrl": "https://jump.example.com",
+  "connections": [
+    {
+      "name": "shop",
+      "engine": "mysql",
+      "host": "db.example.com",
+      "port": 3306,
+      "database": "shop_db",
+      "assetId": "<asset id>",
+      "account": "<account>",
+      "description": "Orders of the web shop"
+    }
+  ]
+}
+```
+
+Oracle entries can use `connectString` in place of `host`, `port`, and `database`. Without `assetId` an entry becomes a normal connection. Passwords and commands in a file are ignored, and its JumpServer address is only used after you confirm it.
+
+---
+
 ## Local MCP Server (Optional)
 
 Enable the built-in local MCP server to let local AI coding agents inspect schemas and run queries across all 12 built-in engines (`list_connections`, `list_databases`, `list_schemas`, `list_objects`, `describe_object`, `get_table_ddl`, `browse_table`, `count_rows`, `explain_query`, `read_sql`, `write_sql`, `read_nosql`, `write_nosql`).

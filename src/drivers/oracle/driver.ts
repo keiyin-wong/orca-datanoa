@@ -69,6 +69,7 @@ import {
   splitSqlStatements,
   stripCommentsAndLiterals,
 } from '../common/sql-tools'
+import { connectWithFreshLogin, type RefreshDatabaseLogin } from '../common/temporary-login'
 import { type DriverTlsOptions, resolveEffectiveTlsOptions } from '../common/tls-and-tunnel'
 import {
   assembleTableBrowseResult,
@@ -984,6 +985,7 @@ export class OracleSession implements IDatabaseSession {
   private readonly defaultSchema: string
   private readonly currentSchema?: string
   private readonly connectAttrs?: ConnectionAttributes
+  private readonly refreshLogin?: RefreshDatabaseLogin
   private readonly tableDetailsCache = new TableDetailsCache()
   private readonly activeQueries = new Map<string, ActiveOracleQuery>()
   private currentlyExecutingQueryId: string | null = null
@@ -1005,12 +1007,14 @@ export class OracleSession implements IDatabaseSession {
       defaultSchema?: string
       currentSchema?: string
       connectAttrs?: ConnectionAttributes
+      refreshLogin?: RefreshDatabaseLogin
       readOnlyTxStarted?: boolean
     }
   ) {
     this.conn = conn
     this.profile = profile
     this.connectAttrs = options?.connectAttrs
+    this.refreshLogin = options?.refreshLogin
     this.currentSchema = options?.currentSchema
     this.readOnlyTxActive = Boolean(profile.readOnly && options?.readOnlyTxStarted)
     this.defaultSchema = normalizeOracleSchemaIdentifier(
@@ -1905,8 +1909,10 @@ export class OracleSession implements IDatabaseSession {
         if (!attrs) {
           throw new DatabaseDriverError('Missing Oracle connection attributes', 'ORACLE_ERROR', 'oracle')
         }
-        const bypassConn = (await oracledb.getConnection(
-          attrs
+        const bypassConn = (await connectWithFreshLogin(
+          () => oracledb.getConnection(attrs),
+          this.refreshLogin,
+          [attrs]
         )) as unknown as OracleConnectionLike
         try {
           if (this.currentSchema) {
@@ -2493,7 +2499,11 @@ export class OracleDriver implements IDatabaseDriver {
     ensureOracleLobFetchDefaults()
     const built = await buildOracleConnectionConfig(profile, password, extraSecrets)
     try {
-      const conn = await oracledb.getConnection(built.attrs)
+      const conn = await connectWithFreshLogin(
+        () => oracledb.getConnection(built.attrs),
+        extraSecrets?.refreshLogin,
+        [built.attrs]
+      )
 
       try {
         if (built.currentSchema) {
@@ -2517,6 +2527,17 @@ export class OracleDriver implements IDatabaseDriver {
             }
           }
         }
+        if (extraSecrets?.refreshLogin && !built.currentSchema) {
+          // The temporary user name is JumpServer's, not a schema of this database
+          const res = await conn.execute(
+            `SELECT SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AS "SCHEMA" FROM DUAL`,
+            {},
+            { outFormat: getOracleOutFormatObject() }
+          )
+          const row: unknown = res.rows?.[0]
+          const schema: unknown = row && typeof row === 'object' ? Reflect.get(row, 'SCHEMA') : undefined
+          if (typeof schema === 'string' && schema) built.defaultSchema = schema
+        }
       } catch (err: unknown) {
         await conn.close().catch(() => {})
         throw err
@@ -2535,6 +2556,7 @@ export class OracleDriver implements IDatabaseDriver {
         defaultSchema: built.defaultSchema,
         currentSchema: built.currentSchema,
         connectAttrs: built.attrs,
+        refreshLogin: extraSecrets?.refreshLogin,
         readOnlyTxStarted: Boolean(profile.readOnly),
       })
     } catch (err: unknown) {

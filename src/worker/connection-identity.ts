@@ -2,7 +2,7 @@
 // Deterministic physical DB target fingerprinting & safe `.datanoa/<name>.datanoa` filename derivation.
 
 import * as path from 'node:path'
-import type { ConnectionProfile } from '../protocol'
+import { usesJumpServerLogin, type ConnectionProfile } from '../protocol'
 import { scrubSensitiveText } from '../shared-sql-safety.js'
 
 const MAX_CONNECTION_TAB_BASENAME_CHARS = 80
@@ -265,7 +265,11 @@ export function computePhysicalTargetKey(profile: Partial<ConnectionProfile> | n
     }
     return ''
   }
-  return `${driver}|${host}:${port}/${normalizedDb}${sshSuffix}`
+  // One JumpServer address serves many databases, told apart by asset and account
+  const loginSuffix = usesJumpServerLogin(profile)
+    ? `|jumpserver=${profile.jumpServerAsset ?? ''}/${profile.jumpServerAccount ?? ''}`
+    : ''
+  return `${driver}|${host}:${port}/${normalizedDb}${sshSuffix}${loginSuffix}`
 }
 
 /**

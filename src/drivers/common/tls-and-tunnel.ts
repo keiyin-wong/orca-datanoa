@@ -13,6 +13,7 @@ import {
   SshHostKeyVerificationError,
   type TrustedHostKeyPin,
 } from './ssh-multi-hop'
+import type { RefreshDatabaseLogin } from './temporary-login'
 
 export {
   readRegularFileBounded,
@@ -59,6 +60,8 @@ export interface SshSecretBundle {
 export interface DriverTlsOptions extends TlsSecretBundle {
   tlsServername?: string
   mcpMode?: boolean
+  /** Set when the login is a temporary one that the driver may replace once it is refused. */
+  refreshLogin?: RefreshDatabaseLogin
 }
 
 export interface SshTunnelHandle {

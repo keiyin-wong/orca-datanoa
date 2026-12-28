@@ -37,6 +37,12 @@ import {
 import { parseExplainPlan } from '../../shared-explain-plan.js'
 import * as net from 'node:net'
 import * as tls from 'node:tls'
+import {
+  connectWithFreshLogin,
+  isLoginRefused,
+  type LoginHolder,
+  type RefreshDatabaseLogin,
+} from '../common/temporary-login'
 import type { DriverTlsOptions } from '../common/tls-and-tunnel'
 import { buildDefaultTlsOptions, resolveEffectiveTlsOptions } from '../common/tls-and-tunnel'
 import {
@@ -370,6 +376,31 @@ function parseMysqlQueryResult(
 
 export type MysqlEngineType = 'mysql' | 'mariadb'
 
+/** The pool connects when it needs to, so a temporary login can be refused at any query. */
+function withTemporaryLogin(
+  pool: MysqlPoolLike,
+  cancelConnOptions: ConnectionOptions,
+  refreshLogin: RefreshDatabaseLogin
+): MysqlPoolLike {
+  // mysql2 copies this object for every new pooled connection
+  const poolConfig: LoginHolder | undefined = Reflect.get(pool, 'pool')?.config?.connectionConfig
+  if (!poolConfig) throw new Error('This mysql2 version does not expose its pool options')
+  const getConnection = (): Promise<MysqlConnectionLike> =>
+    connectWithFreshLogin(() => pool.getConnection(), refreshLogin, [poolConfig, cancelConnOptions])
+  return {
+    getConnection,
+    async query(sql, params) {
+      const conn = await getConnection()
+      try {
+        return await conn.query(sql, params)
+      } finally {
+        conn.release()
+      }
+    },
+    end: () => pool.end(),
+  }
+}
+
 export class MysqlSession implements IDatabaseSession {
   readonly driverType: MysqlEngineType
   readonly profile: ConnectionProfile
@@ -392,7 +423,8 @@ export class MysqlSession implements IDatabaseSession {
     pool: MysqlPoolLike,
     profile: ConnectionProfile,
     cancelConnOptions?: ConnectionOptions,
-    verifyIpIdentity?: string
+    verifyIpIdentity?: string,
+    private readonly refreshLogin?: RefreshDatabaseLogin
   ) {
     this.pool = pool
     this.profile = profile
@@ -447,6 +479,7 @@ export class MysqlSession implements IDatabaseSession {
       statement(sql: string, maxRows?: number, onDispatch?: () => void): Promise<import('../common/driver').McpDriverSqlResult>
     }) => Promise<T>,
     options: { readOnly: boolean; database?: string; timeoutMs?: number },
+    isRetry = false,
   ): Promise<T> {
     this.assertOpenForMcp(signal)
     assertCurrent()
@@ -471,9 +504,19 @@ export class MysqlSession implements IDatabaseSession {
     const conn = socket.promise()
     const cancel = () => conn.destroy()
     signal.addEventListener('abort', cancel, { once: true })
+    let connected = false
     try {
       this.assertOpenForMcp(signal)
-      await conn.connect()
+      try {
+        await conn.connect()
+        connected = true
+      } catch (error) {
+        const { refreshLogin } = this
+        if (isRetry || !refreshLogin || !isLoginRefused(error)) throw error
+        const { user = '', password = '' } = connectionOptions
+        Object.assign(connectionOptions, await refreshLogin({ user, password }))
+        return await this.withMcpConnection(signal, assertCurrent, action, options, true)
+      }
       this.assertOpenForMcp(signal)
       if (this.verifyIpIdentity) {
         const core: unknown = Reflect.get(conn, 'connection')
@@ -601,7 +644,8 @@ export class MysqlSession implements IDatabaseSession {
       }
       return result
     } finally {
-      if (!signal.aborted) await conn.rollback().catch(() => {})
+      // A refused connection would never answer when the server keeps its socket open
+      if (connected && !signal.aborted) await conn.rollback().catch(() => {})
       signal.removeEventListener('abort', cancel)
       conn.destroy()
     }
@@ -2162,11 +2206,13 @@ export class MysqlDriver implements IDatabaseDriver {
         : undefined
     const { mysqlPromise } = await loadMysqlVendor()
     const pool = mysqlPromise.createPool(options) as unknown as MysqlPoolLike
+    const refreshLogin = extraSecrets?.refreshLogin
     return new MysqlSession(
-      pool,
+      refreshLogin ? withTemporaryLogin(pool, cancelConnOptions, refreshLogin) : pool,
       { ...profile, driver: effectiveDriver },
       cancelConnOptions,
-      verifyIpIdentity
+      verifyIpIdentity,
+      refreshLogin
     )
   }
 

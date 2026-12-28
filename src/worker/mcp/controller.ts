@@ -1,7 +1,7 @@
 import type { Disposable, OrcaWorkerApi, PanelRequestContext } from 'orca/worker'
 import { DatabaseDriverError } from '../../drivers/common/driver'
 import { scrubDriverErrorText } from '../../drivers/common/sql-credentials'
-import { SAVED_CONNECTIONS_STORAGE_KEY, type ConnectionProfile } from '../../protocol'
+import { SAVED_CONNECTIONS_STORAGE_KEY, usesJumpServerLogin, type ConnectionProfile } from '../../protocol'
 import { isMcpSupportedEngineId, type McpUnsupportedReasonCode } from '../../shared-mcp-catalog.js'
 import type { SessionManager } from '../session-manager'
 import type { WorkerRegisterHandler } from '../worker-utils'
@@ -279,7 +279,9 @@ class LocalMcpController {
   }
 
   private getAccess(profile: ConnectionProfile): AccessMode {
-    const access = this.config.policies.find((policy) => policy.profileId === profile.id)?.access ?? 'readOnly'
+    const access = this.config.policies.find((policy) => policy.profileId === profile.id)?.access ??
+      // A JumpServer login opens someone else's database: its owner has to allow it first
+      (usesJumpServerLogin(profile) ? 'blocked' : 'readOnly')
     return access === 'readWrite' && profile.readOnly ? 'readOnly' : access
   }
 
@@ -359,7 +361,7 @@ class LocalMcpController {
         validatePanel(context)
         if (!profile || !isSavedGlobalProfile(profile)) throw new PanelRpcError('invalid_params')
         const policies = this.config.policies.filter((policy) => policy.profileId !== profileId)
-        if (access !== 'readOnly') policies.push({ profileId, access })
+        if (access !== 'readOnly' || usesJumpServerLogin(profile)) policies.push({ profileId, access })
         if (policies.length > MAX_SHARED_PROFILES) throw new PanelRpcError('invalid_params')
         await this.install({ ...this.config, policies })
         return { ok: true }
@@ -518,11 +520,12 @@ class LocalMcpController {
     const candidates = this.profileRows(profiles).filter(({ id, supported, access }) =>
       supported && access !== 'blocked' && this.access.hasGrant(clientId, id))
     const rows = candidates.map(({ id, name, driver, access, writable }) => {
+      const description = profiles.find((profile) => profile.id === id)?.description
       const noSql = driver === 'mongodb' || driver === 'redis'
       const capabilities = ['catalog', noSql ? 'read_nosql' : 'read_sql']
       const effectiveAccess = access === 'readWrite' && !writable ? 'readOnly' : access
       if (effectiveAccess === 'readWrite') capabilities.push(noSql ? 'write_nosql' : 'write_sql')
-      return { id, name, driver, access: effectiveAccess, capabilities }
+      return { id, name, ...(description ? { description } : {}), driver, access: effectiveAccess, capabilities }
     })
     const limit = pageLimit(args.limit)
     const scope = JSON.stringify(['list_connections', limit, rows])

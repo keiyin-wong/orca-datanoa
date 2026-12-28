@@ -133,6 +133,8 @@ datanoa/
 │   ├── shared-grid-paste.d.ts            # TypeScript declaration for shared-grid-paste.js
 │   ├── shared-i18n.js                    # Shared isomorphic i18n runtime (t, tp, Intl formatters, CM6 phrases, auto cascade)
 │   ├── shared-i18n.d.ts                  # Auto-generated TypeScript I18nKey & I18nPluralBaseKey union declarations
+│   ├── shared-jumpserver-ui.js           # Shared JumpServer login fields, account settings & connection import dialog (Studio & Side Panel)
+│   ├── shared-jumpserver-ui.d.ts         # TypeScript declaration for shared-jumpserver-ui.js
 │   ├── shared-language-picker.js         # Shared accessible in-app Language Switcher menu (Auto + 9 autonyms)
 │   ├── shared-language-picker.d.ts       # TypeScript declaration for shared-language-picker.js
 │   ├── shared-logs-ui.js                 # Shared Plugin Logs modal, live streaming tail & unread severity badge controller
@@ -177,6 +179,7 @@ datanoa/
 │   │   │   ├── connection-uri.ts         # Multi-dialect URI parser & Cloud Auto-SSL detector
 │   │   │   ├── driver.ts                 # Shared driver contracts, abort signal, EXPLAIN/ER/COPY hooks & tx helpers
 │   │   │   ├── engine-catalog.ts         # Engine metadata & capability definitions
+│   │   │   ├── live-secrets.ts           # In-memory registry that keeps live temporary logins out of errors, logs & MCP
 │   │   │   ├── mssql-sql.ts              # Pure T-SQL batch splitter, Read-Only guard & TX-control analyzer
 │   │   │   ├── network-dialer.ts         # RFC 8305 Happy Eyeballs 250ms dual-stack TCP dialer
 │   │   │   ├── oracle-sql.ts             # Pure Oracle SQL / SQL*Plus splitter & implicit-commit DDL detector
@@ -190,6 +193,7 @@ datanoa/
 │   │   │   ├── ssh-hop-secrets.ts        # Per-hop SSH keyring lifecycle & prefix-closed SSRF guard
 │   │   │   ├── ssh-host-keys.ts          # Global @revoked scanning, serverHostKey ordering & atomic known_hosts writer
 │   │   │   ├── ssh-multi-hop.ts          # In-process N-hop ssh2 tunnel chain & reverse teardown
+│   │   │   ├── temporary-login.ts        # Connect retry with a fresh login after a refused temporary one
 │   │   │   ├── tls-and-tunnel.ts         # Fail-closed TLS/mTLS options, IPv4 bridge & SSH tunnel facade
 │   │   │   ├── tls-prober.ts             # Credential-less TLS/STARTTLS/TDS 8.0 prober & 13 structured TlsFailures
 │   │   │   └── update-builder.ts         # Parameterized DML, PK reload, chunked INSERT & pagination
@@ -271,6 +275,8 @@ datanoa/
 │       ├── worker-logs.ts                # Scrubbed bounded ring-buffer worker logger & live log event broadcaster
 │       ├── worker-utils.ts               # Sanitization, serialized queues, IPC cap & backup
 │       ├── page-chunk-store.ts           # Bounded chunked data-page transfer buffer for large table fetches
+│       ├── jumpserver/                   # JumpServer REST client, TOTP, shared account & pause, temporary logins & import file reader
+│       ├── rpc-jumpserver.ts             # JumpServer account, retry & import RPC handlers
 │       ├── ai-client.ts                  # Multi-provider AI HTTP client (FIM, chat & statement edits), URL guard, secret blocklist & telemetry
 │       ├── ai-config-store.ts            # Dual-role AI settings resolver, per-role host-pinned keyring & v1.2.1 migration
 │       ├── ai-nep.ts                     # Mini-NEP statement windowing, shadow healing, token diff & edit filtering

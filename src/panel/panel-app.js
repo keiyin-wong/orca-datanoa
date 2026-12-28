@@ -76,6 +76,7 @@ import {
 } from '../shared-ai-ui.js'
 import { BUILTIN_LIVE_TEMPLATES } from '../shared-live-templates.js'
 import { openSharedLiveTemplatesModal } from '../shared-live-templates-ui.js'
+import { openSharedJumpServerModal } from '../shared-jumpserver-ui.js'
 import {
   closeActiveSharedLanguagePicker,
   formatUiLanguageButtonTitle,
@@ -1017,6 +1018,7 @@ function savePanelViewState() {
       port: $('formPort')?.value || '',
       database: $('formDatabase')?.value || '',
       user: $('formUser')?.value || '',
+      login: connFormCtrl.loginFields.draft(),
       clickhouseUrl: scrubDraftUrlForLocalStorage($('formClickhouseUrl')?.value || ''),
       options: scrubDraftUrlForLocalStorage($('formOptions')?.value || ''),
       redisDb: $('formRedisDb')?.value || '0',
@@ -1207,6 +1209,7 @@ function applyPanelViewStateSnapshot(saved, options = {}) {
       if (typeof fd.port === 'string' && $('formPort')) $('formPort').value = fd.port
       if (typeof fd.database === 'string' && $('formDatabase')) $('formDatabase').value = fd.database
       if (typeof fd.user === 'string' && $('formUser')) $('formUser').value = fd.user
+      connFormCtrl.loginFields.restore(fd.login)
       if (typeof fd.clickhouseUrl === 'string' && $('formClickhouseUrl')) $('formClickhouseUrl').value = fd.clickhouseUrl
       if (typeof fd.options === 'string' && $('formOptions')) $('formOptions').value = fd.options
       if (typeof fd.redisDb === 'string' && $('formRedisDb')) {
@@ -2171,6 +2174,7 @@ const feedbackPaletteCtrl = createPanelFeedbackAndPaletteController({
   openSqlFindReplace: () => openSqlFindReplace(),
   openSavedQueriesModal: () => savedQueriesCtrl.open(),
   openLiveTemplatesModal: () => openPanelLiveTemplatesModal(),
+  openJumpServerModal: () => openPanelJumpServerModal(),
   openCreateTableModal: () => openCreateTableModal(),
   refreshConnections: () => refreshConnections(),
   copyText: (...a) => copyText(...a),
@@ -6274,6 +6278,7 @@ $('headerMoreMenu')?.addEventListener('keydown', (e) => {
 })
 
 $('languageBtn')?.addEventListener('click', () => openPanelLanguagePicker())
+$('jumpServerBtn')?.addEventListener('click', () => openPanelJumpServerModal())
 $('logsBtn')?.addEventListener('click', () => {
   void openPanelLogsModal()
 })
@@ -8940,6 +8945,13 @@ function openPanelLiveTemplatesModal() {
   if (handle.isOpen()) {
     activeLiveTemplatesModalHandle = handle
   }
+}
+
+function openPanelJumpServerModal() {
+  if (!isPanelActive()) return
+  closeContextMenu()
+  closeHeaderMoreMenu({ restoreFocus: false })
+  openSharedJumpServerModal({ requestPlugin: rpc })
 }
 
 let logsModalOpenSeq = 0

@@ -26,6 +26,7 @@ import {
   runWithSshHostKeyRetry,
   type SshRetryableResult,
 } from '../shared-ssh-hostkey-modal.js'
+import { createJumpServerLoginFields } from '../shared-jumpserver-ui.js'
 import {
   BYOD_ENGINES,
   CONNECTION_ENV_TAGS,
@@ -1518,6 +1519,24 @@ export function openStudioConnectionModal(
   const rowPort = createField(t('studio.connModal.fieldPort'), portInp)
   const rowUser = createField(t('studio.connModal.fieldUser'), userInp)
   const rowPassword = createField(t('studio.connModal.fieldPassword'), passwordInp)
+  const loginFields = createJumpServerLoginFields({
+    requestPlugin: ctx.requestPlugin,
+    userInput: userInp,
+    passwordInput: passwordInp,
+    userLabel: rowUser.querySelector('label'),
+    passwordLabel: rowPassword.querySelector('label'),
+    userLabelKey: 'studio.connModal.fieldUser',
+    passwordLabelKey: 'studio.connModal.fieldPassword',
+    onTargetChanged: () => {
+      invalidateDbStoredSecrets()
+      markAutoUriConsumedOnManualEdit()
+    },
+    classes: {
+      field: 'datanoa-conn-field',
+      input: 'datanoa-conn-input',
+      select: 'datanoa-conn-select',
+    },
+  })
   const rowDatabase = createField(t('studio.connModal.fieldDatabase'), databaseInp)
   const rowRedisDb = createField(t('studio.connModal.fieldRedisDbIndex'), redisDbSel)
   enhanceStudioCollapsibleSelect(redisDbSel, {
@@ -1540,6 +1559,7 @@ export function openStudioConnectionModal(
     rowD1Endpoint,
     rowHost,
     rowPort,
+    loginFields.root,
     rowUser,
     rowPassword,
     rowDatabase,
@@ -2159,6 +2179,7 @@ export function openStudioConnectionModal(
     portInp,
     userInp,
     passwordInp,
+    ...loginFields.controls,
     databaseInp,
     redisDbSel,
     chUrlInp,
@@ -2246,6 +2267,7 @@ export function openStudioConnectionModal(
     authTokenInp.placeholder = t('studio.connModal.placeholderToken')
     passwordInp.value = ''
     passwordInp.placeholder = t('common.optional')
+    loginFields.load(null)
     sslModeSel.value = 'auto'
     tlsServernameInp.value = ''
     sslCaPathInp.value = ''
@@ -2853,6 +2875,7 @@ export function openStudioConnectionModal(
             : t('studio.connModal.optClusterExamplePlaceholder')
     databaseInp.placeholder = meta.defaultDb
     userInp.placeholder = meta.defaultUser || t('common.optional')
+    loginFields.setDriver(next)
     if (applyDefaults) {
       if (!hasUrlField || prevDriver !== next) {
         chUrlInp.value = ''
@@ -3041,6 +3064,7 @@ export function openStudioConnectionModal(
       hasPassword: Boolean(password) || keepStoredPassword,
     }
     if (user) profile.user = user
+    loginFields.apply(profile)
     if (driver === 'redis') {
       const rdb = Number.parseInt(redisDbSel.value || '0', 10)
       profile.redisDb = Number.isFinite(rdb) && rdb >= 0 && rdb <= 15 ? rdb : 0
@@ -3356,6 +3380,7 @@ export function openStudioConnectionModal(
                 (Boolean(nextPort) && Boolean(prevPort) && nextPort !== prevPort) ||
                 (Boolean(nextUrl) && Boolean(prevUrl) && nextUrl !== prevUrl)))
 
+      loginFields.usePassword()
       // A manually parsed URI defines a fresh target: never inherit another target's stored secret
       const dropStored = clearMissingSecret || (isEdit && targetChanged)
       if (dropStored || res.password !== undefined || res.placeholderPassword) hadPassword = false
@@ -3662,6 +3687,11 @@ export function openStudioConnectionModal(
   const ensurePasswordBeforeSubmit = (): boolean => {
     if (isStudioFileDbDriver(driver) || driver === 'libsql' || driver === 'd1') {
       return true
+    }
+    const missing = loginFields.validate()
+    if (missing) {
+      showNotice('error', missing)
+      return false
     }
     const typed = passwordInp.value
     if (placeholderPending && !typed) {
@@ -4305,6 +4335,7 @@ export function openStudioConnectionModal(
         chUrlInp.value = editProfile.url ? scrubNetworkFormUrl(editProfile.url) : ''
       }
       if (typeof editProfile.options === 'string') optionsInp.value = editProfile.options
+      loginFields.load(editProfile, true)
       if (hadPassword) passwordInp.placeholder = t('studio.connModal.placeholderStoredPassword')
       sslModeSel.value = editProfile.sslMode || 'auto'
       tlsServernameInp.value = editProfile.tlsServername || ''
@@ -4361,6 +4392,7 @@ export function openStudioConnectionModal(
     lastParsedUri = ''
     clearActiveAutoUri()
     closeActiveStudioCollapsibleDropdown()
+    loginFields.dispose()
   }
   backdropRef = ctx.mountModal(modal, () => !isBusy, cleanupModalResources)
   if (!backdropRef) {

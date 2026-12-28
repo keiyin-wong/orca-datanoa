@@ -181,6 +181,57 @@ export interface ConnectionProfile {
   sshJumpHosts?: SshJumpHostProfile[]
   /** Optional per-connection AI policy override ('allow' | 'ask' | 'never'). */
   aiPolicy?: ConnectionAiPolicy
+  /** What the database is for; local MCP clients see it too (max 500 chars). */
+  description?: string
+  /**
+   * 'jumpserver' (MySQL and Oracle): connect with a temporary login from JumpServer. `user` and
+   * the stored password are then JumpServer's optional input user name and input secret.
+   */
+  loginType?: 'password' | 'jumpserver'
+  jumpServerAsset?: string
+  jumpServerAccount?: string
+}
+
+export function usesJumpServerLogin(
+  profile: { driver?: unknown; loginType?: unknown } | null | undefined
+): boolean {
+  return (
+    profile?.loginType === 'jumpserver' &&
+    (profile.driver === 'mysql' || profile.driver === 'oracle')
+  )
+}
+
+/** The shared JumpServer account as shown to the UI: never its secrets. */
+export interface JumpServerStatus {
+  baseUrl: string
+  username: string
+  hasPassword: boolean
+  hasOtpSeed: boolean
+  /** Until then no automatic login is tried (ISO 8601). */
+  blockedUntil: string | null
+  lastError: string | null
+}
+
+/** Omitted secrets keep what is saved, unless the address changes; empty ones clear it. */
+export interface JumpServerAccountInput {
+  baseUrl: string
+  username: string
+  password?: string
+  otpSeed?: string
+}
+
+export interface JumpServerImportNote {
+  name: string
+  reason: 'exists' | 'invalid' | 'engine' | 'failed' | 'command' | 'secret'
+}
+
+export interface JumpServerImportResult {
+  added: string[]
+  skipped: JumpServerImportNote[]
+  /** Added, but without the part of the file that is never imported. */
+  leftOut: JumpServerImportNote[]
+  /** An address in the file that is not in use; it is only used once the user confirms it. */
+  offeredBaseUrl: string | null
 }
 
 /** Connection profile payload accepted on save/test where `aiPolicy: null` explicitly clears any stored override. */
@@ -1063,6 +1114,22 @@ interface DatanoaPluginRequests {
     input: { id: string }
     output: { ok: boolean }
   }
+  'jumpserver.status': {
+    input?: Record<string, never>
+    output: JumpServerStatus
+  }
+  'jumpserver.save': {
+    input: JumpServerAccountInput
+    output: JumpServerStatus
+  }
+  'jumpserver.loginAgain': {
+    input: { connectionId?: string }
+    output: JumpServerStatus
+  }
+  'jumpserver.import': {
+    input: { text: string }
+    output: JumpServerImportResult
+  }
   'liveTemplates.list': {
     input?: Record<string, never>
     output: { entries: LiveTemplateEntry[]; revision: number }
@@ -1788,6 +1855,7 @@ interface DatanoaPluginPanelEvents {
   'mcp.approval.requested': { id: string }
   'mcp.approval.closed': { id: string }
   'liveTemplates.changed': { revision: number; count: number }
+  'jumpserver.changed': JumpServerStatus
 }
 
 export type PluginPanelEvents = DatanoaPluginPanelEvents

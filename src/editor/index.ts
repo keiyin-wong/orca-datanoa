@@ -66,6 +66,7 @@ import {
   isUnsupportedRpcMethodError,
   readCoalescedOrcaSettings,
 } from '../shared-rpc-scheduler.js'
+import { openSharedJumpServerModal } from '../shared-jumpserver-ui.js'
 import { getLocale, onLocaleChange, setLocale, t, tp } from '../shared-i18n.js'
 import { localizeConnectionCredentialError } from '../shared-connection-credential.js'
 import {
@@ -5122,7 +5123,7 @@ export class DatanoaStudioEditor {
             this.schemaInspector?.isConfirmModalOpen() ||
             (typeof document !== 'undefined' &&
               document.querySelector(
-                '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-lt-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
+                '.datanoa-modal-backdrop, .datanoa-ssh-trust-overlay, .datanoa-fp-overlay, .datanoa-bind-params-overlay, .datanoa-lt-overlay, .datanoa-js-overlay, .datanoa-ai-backdrop, .datanoa-logs-backdrop, .datanoa-mcp-backdrop, .panel-fp-backdrop'
               ))
         )
         if (matchesKeyboardShortcut(e, this.currentKeymapSettings.shortcutFormatSql)) {
@@ -13938,7 +13939,7 @@ export class DatanoaStudioEditor {
       }
       const onKey = (ev: KeyboardEvent) => {
         if (ev.key === 'Escape') {
-          if (document.querySelector('.datanoa-fp-overlay, .datanoa-ssh-trust-overlay')) return
+          if (document.querySelector('.datanoa-fp-overlay, .datanoa-ssh-trust-overlay, .datanoa-js-overlay')) return
           ev.preventDefault()
           ev.stopPropagation()
           if (canClose()) {
@@ -13947,7 +13948,7 @@ export class DatanoaStudioEditor {
           return
         }
         if (ev.key === 'Tab') {
-          if (document.querySelector('.datanoa-fp-overlay, .datanoa-ssh-trust-overlay')) return
+          if (document.querySelector('.datanoa-fp-overlay, .datanoa-ssh-trust-overlay, .datanoa-js-overlay')) return
           const focusables = Array.from(modalEl.querySelectorAll(focusableSelector)).filter(
             isVisibleFocusable
           )
@@ -14652,6 +14653,11 @@ export class DatanoaStudioEditor {
       toggleQueryHistory: () => this.toggleQueryHistory(),
       openSavedQueriesModal: () => this.openSavedQueriesModal(),
       openLiveTemplatesModal: () => this.openLiveTemplatesModal(),
+      openJumpServerModal: () => {
+        openSharedJumpServerModal({
+          requestPlugin: (method, payload, options) => this.requestPlugin(method, payload, options),
+        })
+      },
       handleRefreshAction: () => this.handleRefreshAction(),
       openShortcutsModal: () => this.openShortcutsModal(),
       openMcpSettingsModal: () => {

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import { TextDecoder } from 'node:util'
+import { scrubLiveSecrets } from '../../drivers/common/live-secrets'
 import { scrubDriverErrorText } from '../../drivers/common/sql-credentials'
 import { DATANOA_APP_VERSION } from '../../shared-constants'
 import { scrubSensitiveText } from '../../shared-sql-safety.js'
@@ -85,8 +86,10 @@ function header(req: IncomingMessage, name: string): string | undefined {
   return values?.[0]
 }
 
-function sendJson(res: ServerResponse, status: number, payload: string): void {
+function sendJson(res: ServerResponse, status: number, rawPayload: string): void {
   if (res.destroyed || res.writableEnded) return
+  // Table data passes here too (a query can ask for its own user), so short secrets are left alone
+  const payload = scrubLiveSecrets(rawPayload, 8)
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(payload) })
   res.end(payload)
 }

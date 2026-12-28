@@ -6,6 +6,7 @@ import type { JsonValue, OrcaWorkerApi, PanelRequestContext } from 'orca/worker'
 import {
   ACTIVE_CONNECTION_STORAGE_KEY,
   sanitizeJsonPayload,
+  usesJumpServerLogin,
   type ConnectionColorTag,
   type ConnectionProfile,
   type ConnectionProfileInput,
@@ -28,6 +29,7 @@ import type { IDatabaseSession } from '../drivers'
 import { copyFailedStatementMeta } from '../drivers/common/driver'
 import { getCanonicalByodStarterCode } from '../drivers/common/byod-templates'
 import { scrubUrlCredentials, SUPPORTED_DRIVERS } from '../drivers/common/connection-uri'
+import { scrubLiveSecrets } from '../drivers/common/live-secrets'
 import { detectRecognizableSqlCredential } from '../drivers/common/sql-credentials'
 import { quoteIdentForDialect } from '../drivers/common/sql-tools'
 import { createSerializedQueue, type SerializedQueue } from '../drivers/common/ssh-host-keys'
@@ -479,6 +481,15 @@ export function sanitizeConnectionProfile(conn: ConnectionProfileInput): Connect
     hasSshPassword: conn.hasSshPassword ? true : undefined,
     ...(sshJumpHosts !== undefined ? { sshJumpHosts } : {}),
     ...(aiPolicy !== undefined ? { aiPolicy } : {}),
+    description: scopedText(conn.description, 500),
+    // Fields of a JumpServer login never travel with another engine or login type
+    ...(usesJumpServerLogin(conn)
+      ? {
+          loginType: 'jumpserver',
+          jumpServerAsset: scopedText(conn.jumpServerAsset, 128),
+          jumpServerAccount: scopedText(conn.jumpServerAccount, 128),
+        }
+      : {}),
   })
 }
 
@@ -2503,7 +2514,7 @@ function scrubConnectionName(rawName: unknown): string {
 
 export function scrubCredentialsInText(raw: string): string {
   if (!raw) return ''
-  return regexScrubUrlText(raw)
+  return regexScrubUrlText(scrubLiveSecrets(raw))
 }
 
 function extractWorkerErrorTlsContext(err: unknown): {

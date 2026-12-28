@@ -7,8 +7,10 @@ import {
   SAVED_CONNECTIONS_STORAGE_KEY,
   SAVED_FOLDER_ORDER_STORAGE_KEY,
   sanitizeJsonPayload,
+  usesJumpServerLogin,
   type ConnectionProfile,
   type ConnectionProfileInput,
+  type PluginRequests,
   type PersistedLocalDriverConfig,
   type SshJumpHopSecret,
   type SshJumpHostProfile,
@@ -108,8 +110,13 @@ export interface ConnectionHandlersDeps {
   studioOpenIntents?: StudioOpenIntentStore
 }
 
+type SaveConnectionHandler = (
+  input: PluginRequests['connection.save']['input']
+) => Promise<PluginRequests['connection.save']['output']>
+
 export interface ConnectionHandlersController {
   clearDetectedCandidates: () => void
+  saveConnection: SaveConnectionHandler
 }
 
 interface DetectedCandidateSecret {
@@ -940,6 +947,15 @@ export function canReuseStoredSecretForTarget(
     return true
   }
 
+  // The stored secret is a database password for one login type and JumpServer's input secret for the other
+  if (usesJumpServerLogin(stored) !== usesJumpServerLogin(candidate)) return false
+  if (
+    usesJumpServerLogin(stored) &&
+    (stored.jumpServerAsset !== candidate.jumpServerAsset ||
+      stored.jumpServerAccount !== candidate.jumpServerAccount)
+  ) {
+    return false
+  }
   const a = resolveCanonicalDbTarget(stored)
   const b = resolveCanonicalDbTarget(candidate)
   if (!a || !b) return false
@@ -1181,7 +1197,7 @@ export function registerConnectionHandlers({
     return cleaned.map(sanitizeConnectionProfile)
   })
 
-  registerHandler('connection.save', async (input) => {
+  const saveConnection: SaveConnectionHandler = async (input) => {
     if (!input || !input.profile || !input.profile.driver) {
       throw createHostError('invalid_params', 'Missing profile configuration')
     }
@@ -1279,6 +1295,7 @@ export function registerConnectionHandlers({
         if (existing) {
           if (!hasOwn('folder')) merged.folder = existing.folder
           if (!hasOwn('workspaceScope')) merged.workspaceScope = existing.workspaceScope
+          if (!hasOwn('description')) merged.description = existing.description
           if (input.profile.aiPolicy === null) {
             delete merged.aiPolicy
           } else if (!hasOwn('aiPolicy') || input.profile.aiPolicy === undefined) {
@@ -1286,6 +1303,11 @@ export function registerConnectionHandlers({
           }
           if (existing.driver === normalized.driver) {
             if (!hasOwn('hasPassword')) merged.hasPassword = existing.hasPassword
+            if (!hasOwn('loginType') && usesJumpServerLogin(existing)) {
+              merged.loginType = existing.loginType
+              merged.jumpServerAsset = existing.jumpServerAsset
+              merged.jumpServerAccount = existing.jumpServerAccount
+            }
             if (!hasOwn('hasAuthToken')) merged.hasAuthToken = existing.hasAuthToken
             if (!hasOwn('sslMode')) merged.sslMode = existing.sslMode
             if (!hasOwn('sslCaPath')) merged.sslCaPath = existing.sslCaPath
@@ -1683,7 +1705,8 @@ export function registerConnectionHandlers({
       orca.panels.post('connections.changed', { count: nextList.length })
       return { ok: true, id }
     })
-  })
+  }
+  registerHandler('connection.save', saveConnection)
 
   registerHandler('connection.delete', async (input) => {
     if (!input || !input.id) {
@@ -2635,5 +2658,6 @@ export function registerConnectionHandlers({
     clearDetectedCandidates: () => {
       detectedCandidates.clear()
     },
+    saveConnection,
   }
 }

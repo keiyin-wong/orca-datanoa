@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { ConnectionProfile, SchemaObjectKind } from '../../protocol'
+import { usesJumpServerLogin, type ConnectionProfile, type SchemaObjectKind } from '../../protocol'
 import { buildBrowseTableQuery, buildCountRowsQuery, type McpBrowseOrder } from './browse-builder'
 import { McpNoSqlError, validateMcpNoSql, type McpNoSqlOperation } from './nosql-executor'
 import { gateReadSql, gateWriteSql, type McpSqlDialect } from './statement-gate'
@@ -260,7 +260,11 @@ function defaultSchema(profile: ConnectionProfile, database?: string): string {
   switch (profile.driver) {
     case 'postgres': case 'cockroachdb': return 'public'
     case 'mssql': return 'dbo'
-    case 'oracle': return profile.user?.toUpperCase() ?? ''
+    case 'oracle': {
+      // With a JumpServer login the database user is the asset's account; '@' marks a placeholder
+      const account = usesJumpServerLogin(profile) ? profile.jumpServerAccount : undefined
+      return (account && !account.startsWith('@') ? account : profile.user)?.toUpperCase() ?? ''
+    }
     case 'sqlite': case 'libsql': case 'd1': return 'main'
     case 'clickhouse': return (database ?? profile.database ?? '').trim() || 'default'
     case 'redis': {

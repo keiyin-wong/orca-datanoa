@@ -9,7 +9,7 @@ import type {
   SshJumpHostProfile,
   TlsFailure,
 } from '../protocol'
-import { SAVED_CONNECTIONS_STORAGE_KEY, sanitizeJsonPayload } from '../protocol'
+import { SAVED_CONNECTIONS_STORAGE_KEY, sanitizeJsonPayload, usesJumpServerLogin } from '../protocol'
 import {
   HealthPolicy,
   attachDriverTestRawError,
@@ -21,6 +21,7 @@ import {
 } from '../drivers/common/driver'
 import { loadBuiltinDriver } from '../drivers/lazy-loader'
 import { getByodDefaultPort, isByodDriverId } from '../drivers/driver-manager'
+import type { DatabaseLogin, RefreshDatabaseLogin } from '../drivers/common/temporary-login'
 import type { DriverTlsOptions, SshTunnelHandle } from '../drivers/common/tls-and-tunnel'
 import { openSshTunnel, SshHostKeyVerificationError } from '../drivers/common/tls-and-tunnel'
 import {
@@ -87,7 +88,15 @@ export interface ExtendedSecrets {
   sshRetryToken?: string
   panelId?: string
   mcpMode?: boolean
+  refreshLogin?: RefreshDatabaseLogin
 }
+
+/** Trades a profile's stored input secret for a temporary login other than `refused`. */
+export type TemporaryLoginSource = (
+  profile: ConnectionProfile,
+  inputSecret: string | undefined,
+  refused?: DatabaseLogin
+) => Promise<DatabaseLogin>
 
 export interface SessionManagerHostApi {
   storage: Pick<OrcaWorkerApi['storage'], 'get' | 'set'> & {
@@ -488,6 +497,7 @@ export class SessionManager {
   private readonly onSessionClosed?: (connectionId: string) => Promise<void> | void
   private driverManager?: { resolveVerifiedAdapter(driverId: string): Promise<IDatabaseDriver> }
   private connectionsBackupLoader?: () => Promise<ConnectionProfile[] | null>
+  private temporaryLogin?: TemporaryLoginSource
 
   constructor(orca: SessionManagerHostApi, options?: SessionManagerOptions) {
     this.orca = orca
@@ -499,6 +509,27 @@ export class SessionManager {
     resolveVerifiedAdapter(driverId: string): Promise<IDatabaseDriver>
   }): void {
     this.driverManager = driverManager
+  }
+
+  setTemporaryLoginSource(source: TemporaryLoginSource): void {
+    this.temporaryLogin = source
+  }
+
+  /** The user and password to connect with: the stored ones, or a temporary login from JumpServer. */
+  private async resolveDatabaseLogin(
+    profile: ConnectionProfile,
+    secret: string | undefined,
+    extraSecrets: ExtendedSecrets | undefined
+  ): Promise<[ConnectionProfile, string | undefined, ExtendedSecrets | undefined]> {
+    if (!usesJumpServerLogin(profile)) return [profile, secret, extraSecrets]
+    const source = this.temporaryLogin
+    if (!source) throw new Error('JumpServer logins are not available')
+    const login = await source(profile, secret)
+    return [
+      { ...profile, user: login.user },
+      login.password,
+      { ...extraSecrets, refreshLogin: (refused) => source(profile, secret, refused) },
+    ]
   }
 
   setConnectionsBackupLoader(loader: () => Promise<ConnectionProfile[] | null>): void {
@@ -1186,6 +1217,7 @@ export class SessionManager {
       sslKeyPassphrase: extraSecrets?.sslKeyPassphrase,
       tlsServername,
       ...(extraSecrets?.mcpMode ? { mcpMode: true } : {}),
+      ...(extraSecrets?.refreshLogin ? { refreshLogin: extraSecrets.refreshLogin } : {}),
     }
     return options
   }
@@ -1497,6 +1529,7 @@ export class SessionManager {
     if (!roCheck.ok) {
       throw createHostError('invalid_params', roCheck.message)
     }
+    ;[profile, secret, extraSecrets] = await this.resolveDatabaseLogin(profile, secret, extraSecrets)
     const driver = await this.resolveDriver(profile.driver)
     if (!this.shouldTunnel(profile)) {
       const profileSni = profile.tlsServername?.trim() || undefined
@@ -1656,6 +1689,7 @@ export class SessionManager {
           ? this.challengeStore.beginRetryScope(scopeKey, hopSignature, extraSecrets?.sshRetryToken)
           : undefined
       }
+      ;[profile, secret, extraSecrets] = await this.resolveDatabaseLogin(profile, secret, extraSecrets)
       const driver = await this.resolveDriver(profile.driver)
       const outcome = await this.withTunnel(
         profile,

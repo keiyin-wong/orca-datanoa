@@ -19,6 +19,7 @@ import {
   scanLineCommentEnd,
   scanQuotedSegmentEnd,
 } from './sql-lexer'
+import { scrubLiveSecrets } from './live-secrets'
 
 export type SqlCredentialMatchKind = 'sql-auth-literal' | 'db-uri-credential'
 
@@ -1030,7 +1031,7 @@ const SCRUB_PREFIXED_KV_RE =
  * credentials, and prefixed `*_PASSWORD`/`*_API_KEY`/`*_SECRET`/`*_TOKEN` assignments.
  */
 export function scrubDriverErrorText(input: string): string {
-  let out = scrubSensitiveText(input, { stripAllFragments: true })
+  let out = scrubSensitiveText(scrubLiveSecrets(input), { stripAllFragments: true })
   if (!out) return out
 
   out = out.replace(JSON_SECRET_KV_RE, (full, key: string, val: string) =>
