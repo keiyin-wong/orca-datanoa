@@ -276,6 +276,10 @@ function isFatalMysqlConnectionError(err: unknown): boolean {
   if (FATAL_MYSQL_ERROR_CODES.has(extractMysqlErrorCode(err).toUpperCase())) {
     return true
   }
+  // mysql2 marks every error that ends the connection, also those without a code
+  if (err && typeof err === 'object' && Reflect.get(err, 'fatal') === true) {
+    return true
+  }
   if (err && typeof err === 'object' && 'errno' in err) {
     const errno = Number(Reflect.get(err, 'errno'))
     if (Number.isInteger(errno) && FATAL_MYSQL_ERRNOS.has(errno)) {
@@ -501,10 +505,19 @@ export class MysqlSession implements IDatabaseSession {
       bigNumberStrings: true,
       dateStrings: true,
     })
+    // mysql2 reports a lost connection here, and only here while a query streams its rows.
+    // Without a listener that error would end the plugin worker, so it is never removed.
+    let lost: unknown
+    let onLost: ((error: unknown) => void) | undefined
+    socket.on('error', (error: unknown) => {
+      lost ??= error
+      onLost?.(error)
+    })
     const conn = socket.promise()
     const cancel = () => conn.destroy()
     signal.addEventListener('abort', cancel, { once: true })
     let connected = false
+    let dispatched = false
     try {
       this.assertOpenForMcp(signal)
       try {
@@ -543,6 +556,8 @@ export class MysqlSession implements IDatabaseSession {
           this.assertOpenForMcp(signal)
           assertCurrent()
           onDispatch?.()
+          if (lost) throw lost
+          dispatched = true
           if (maxRows !== undefined) {
             // Explicit LIMIT can override sql_select_limit, so cap and stop the streamed prefix early.
             const query = socket.query({ sql, rowsAsArray: true })
@@ -555,6 +570,7 @@ export class MysqlSession implements IDatabaseSession {
               const finish = (fn: () => void) => {
                 if (settled) return
                 settled = true
+                onLost = undefined
                 signal.removeEventListener('abort', aborted)
                 query.off('fields', onFields)
                 query.off('result', onResult)
@@ -623,6 +639,8 @@ export class MysqlSession implements IDatabaseSession {
               query.on('result', onResult)
               query.once('error', onError)
               query.once('end', onEnd)
+              onLost = onError
+              if (lost) onError(lost)
             })
           }
           const response = await conn.query({ sql, rowsAsArray: true })
@@ -643,6 +661,18 @@ export class MysqlSession implements IDatabaseSession {
         await conn.commit()
       }
       return result
+    } catch (error) {
+      if (!connected || signal.aborted || !isFatalMysqlConnectionError(lost ?? error)) throw error
+      if (dispatched && !options.readOnly) {
+        throw new DatabaseDriverError(
+          'The database closed the connection during the write. The change may or may not have been applied: check before running it again.',
+          'commit_outcome_unknown', this.driverType, lost ?? error
+        )
+      }
+      throw new DatabaseDriverError(
+        'The database closed the connection before the query finished. The next call opens a new connection.',
+        'CONNECTION_LOST', this.driverType, lost ?? error
+      )
     } finally {
       // A refused connection would never answer when the server keeps its socket open
       if (connected && !signal.aborted) await conn.rollback().catch(() => {})
@@ -1720,6 +1750,8 @@ export class MysqlSession implements IDatabaseSession {
           const rawUnderlyingConn = (
             conn as unknown as {
               connection?: {
+                on?: (event: 'error', cb: (error: unknown) => void) => unknown
+                off?: (event: 'error', cb: (error: unknown) => void) => unknown
                 query?: (
                   opts: { sql: string; rowsAsArray: boolean }
                 ) => {
@@ -1744,24 +1776,32 @@ export class MysqlSession implements IDatabaseSession {
                 on?: (event: string, cb: (...args: unknown[]) => void) => unknown
                 stream?: () => NodeJS.ReadableStream & { destroy?: () => void }
               }
-              try {
-                queryObj = rawQueryFn({ sql: stmtSql, rowsAsArray: true })
-              } catch {
-                resolve(null)
-                return
-              }
-              if (!queryObj || typeof queryObj.on !== 'function' || typeof queryObj.stream !== 'function') {
-                resolve(null)
-                return
-              }
               let capturedFields: unknown[] = []
               const collected: unknown[] = []
               let settled = false
+              // A lost connection is reported on the connection only, never on the row stream
+              const onLost = (err: unknown): void => finish(err)
               const finish = (err?: unknown): void => {
                 if (settled) return
                 settled = true
+                rawUnderlyingConn.off?.('error', onLost)
                 if (err) reject(err)
                 else resolve([collected, capturedFields])
+              }
+              rawUnderlyingConn.on?.('error', onLost)
+              const fallBack = (): void => {
+                rawUnderlyingConn.off?.('error', onLost)
+                resolve(null)
+              }
+              try {
+                queryObj = rawQueryFn({ sql: stmtSql, rowsAsArray: true })
+              } catch {
+                fallBack()
+                return
+              }
+              if (!queryObj || typeof queryObj.on !== 'function' || typeof queryObj.stream !== 'function') {
+                fallBack()
+                return
               }
               queryObj.on('fields', (f: unknown) => {
                 if (Array.isArray(f)) capturedFields = f
